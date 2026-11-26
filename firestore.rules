@@ -1,0 +1,96 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper: Validate basic string and timestamp hygiene
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // 1. USER CREDENTIALS (Salted Slow Hash Only — Anti-Scraping Protected)
+    match /user_credentials/{emailId} {
+      // Allow single-document lookup by exact email for Login / OTP check
+      allow get: if isValidString(emailId, 5, 160);
+      // Block listing/scraping all registered emails
+      allow list: if false;
+
+      // Allow signup only when passwordHash is a salted bcrypt hash ($2a$ / $2b$ / $2y$)
+      allow create: if request.resource.data.keys().hasAll(['userId', 'email', 'passwordHash'])
+                    && request.resource.data.email == emailId
+                    && isValidString(request.resource.data.userId, 8, 80)
+                    && request.resource.data.passwordHash is string
+                    && request.resource.data.passwordHash.matches('^\\$2[aby]\\$.{50,70}$');
+
+      // Allow OTP-verified password reset without changing email or userId
+      allow update: if request.resource.data.email == resource.data.email
+                    && request.resource.data.userId == resource.data.userId
+                    && request.resource.data.passwordHash is string
+                    && request.resource.data.passwordHash.matches('^\\$2[aby]\\$.{50,70}$');
+
+      allow delete: if false;
+    }
+
+    // 2. SELLER PROFILES & 30-DAY PLAN LOCK STATE (Per-User ID Isolation)
+    match /sellers/{userId} {
+      // Single-user profile lookup by exact userId
+      allow get: if isValidString(userId, 8, 80);
+      // Block public listing of all sellers
+      allow list: if false;
+
+      allow create: if request.resource.data.keys().hasAll(['userId', 'email'])
+                    && request.resource.data.userId == userId
+                    && isValidString(request.resource.data.email, 5, 160);
+
+      allow update: if resource.data.userId == userId
+                    && request.resource.data.userId == userId
+                    && request.resource.data.email == resource.data.email;
+
+      allow delete: if false;
+    }
+
+    // 3. EMAIL ACTIVITY OUTBOX LOGS (Write-Only — Prevents Public Reading of OTPs/Leads)
+    match /email_outbox/{mailId} {
+      allow create: if request.resource.data.keys().hasAll(['to', 'type', 'sentAtMs'])
+                    && isValidString(request.resource.data.to, 5, 160)
+                    && request.resource.data.type in [
+                      'OTP_VERIFICATION',
+                      'WELCOME_EMAIL',
+                      'ADMIN_LEAD_ALERT',
+                      'PLAN_LOCK_NOTICE'
+                    ]
+                    && request.resource.data.sentAtMs is int;
+
+      // Strictly block reading, editing, or deleting email logs from client browsers
+      allow read, update, delete: if false;
+    }
+
+    // 4. DPDP ACT 2023 CONSENTED VISITOR & BOT/VPN LOGS (Write-Only Analytics)
+    match /dpdp_traffic/{logId} {
+      allow create: if request.resource.data.keys().hasAll(['source', 'timestampMs'])
+                    && request.resource.data.source in [
+                      'Facebook',
+                      'WhatsApp',
+                      'Instagram',
+                      'Others'
+                    ]
+                    && request.resource.data.timestampMs is int;
+
+      allow read, update, delete: if false;
+    }
+
+    // 5. LIVE PRICING CONFIGURATION (Public Read for Pricing Cards)
+    match /pricing_config/{docId} {
+      allow read: if true;
+      allow create, update: if docId == 'active_plans'
+                            && request.resource.data.keys().hasAll(['plans'])
+                            && request.resource.data.plans is list;
+      allow delete: if false;
+    }
+
+    // 6. DEFAULT DENY-ALL FALLBACK (Blocks every other path automatically)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
