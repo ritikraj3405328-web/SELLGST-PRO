@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { onAuthStateChanged } from 'firebase/auth';
 import {
@@ -29,6 +29,7 @@ import {
   X,
   Phone,
   Database,
+  Bell,
 } from 'lucide-react';
 import {
   generateSingleDigitMathQuiz,
@@ -53,6 +54,7 @@ import {
   fetchAllSellersForAdmin,
   deleteSellerAccount,
   fetchPaymentRequestsForAdmin,
+  subscribeToPaymentRequestsForAdmin,
   processPaymentApproval,
   fetchTrafficLogsForAdmin,
   getLocalEmailOutbox,
@@ -67,11 +69,16 @@ import {
   buildOtpEmailTemplate,
   buildPaymentApprovedTemplate,
 } from '../utils/emailTemplates';
+import {
+  requestBrowserNotificationPermission,
+  getBrowserNotificationStatus,
+  sendSystemPushNotification,
+} from '../utils/pushNotifier';
 
 export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
   const [isAuthenticated, setIsAuthenticated] = useState(() => validateAdminSessionToken());
 
-  // --- 4-LAYER ADMIN GATE STATE (Credentials -> Mandatory Email OTP / Password Reset) ---
+  // --- 4-LAYER ADMIN GATE STATE ---
   const [gateView, setGateView] = useState('credentials');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -104,16 +111,19 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
   });
   const [loadingData, setLoadingData] = useState(false);
 
-  // Cloud Firebase Auth Sync State
+  // Cloud Firebase Auth Sync & Push Notification State
   const [fbSyncPass, setFbSyncPass] = useState('');
   const [fbSyncError, setFbSyncError] = useState('');
   const [fbConnected, setFbConnected] = useState(() => Boolean(auth?.currentUser));
+  const [notifStatus, setNotifStatus] = useState(() => getBrowserNotificationStatus());
 
   const [trafficFilter, setTrafficFilter] = useState('ALL');
   const [savingPricing, setSavingPricing] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
   const [previewEmail, setPreviewEmail] = useState(null);
+
+  const knownPendingIdsRef = useRef(null);
 
   const masterEmail = (
     liveSettings.adminAlertEmail ||
@@ -127,7 +137,7 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
 
   useEffect(() => {
     if (!toastMsg) return;
-    const t = setTimeout(() => setToastMsg(''), 4500);
+    const t = setTimeout(() => setToastMsg(''), 5000);
     return () => clearTimeout(t);
   }, [toastMsg]);
 
@@ -136,7 +146,6 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
     setQuizAnswer('');
   };
 
-  // OTP Countdown Timer
   useEffect(() => {
     if (!adminOtpExpiry || (gateView !== 'otp' && gateView !== 'reset_otp')) return;
     const timer = setInterval(() => {
@@ -147,7 +156,6 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
     return () => clearInterval(timer);
   }, [adminOtpExpiry, gateView]);
 
-  // Auto-lock Admin Console if session expires (20-min idle)
   useEffect(() => {
     if (!isAuthenticated) return;
     const guardInterval = setInterval(() => {
@@ -185,7 +193,6 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
     }
   }, [onSystemConfigUpdated]);
 
-  // Automatically restore & sync Firebase Cloud Auth session whenever auth state resolves
   useEffect(() => {
     if (!auth) return;
     const unsubscribe = onAuthStateChanged(auth, (user) => {
@@ -207,7 +214,37 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
     }
   }, [isAuthenticated, loadAdminData]);
 
-  // Helper: Send 6-Digit Admin Security OTP to Master Email
+  // Real-Time Firestore Listener for Incoming UPI Payments (Triggers Instant Push Notification + Chime)
+  useEffect(() => {
+    if (!isAuthenticated || !fbConnected) return;
+
+    const unsubscribe = subscribeToPaymentRequestsForAdmin((latestList) => {
+      setPaymentRequests(latestList);
+
+      const pendingItems = latestList.filter((r) => r.status === 'pending');
+      const currentPendingIds = new Set(pendingItems.map((r) => r.id));
+
+      if (knownPendingIdsRef.current !== null) {
+        const newlyArrived = pendingItems.filter((r) => !knownPendingIdsRef.current.has(r.id));
+        if (newlyArrived.length > 0) {
+          const newest = newlyArrived[0];
+          const alertText = `New UPI Request: ${newest.name} paid ₹${newest.amount} (${newest.planName}) • UTR: ${newest.utrNumber}`;
+          triggerToast(alertText);
+          sendSystemPushNotification({
+            title: `💰 New UPI Approval Request (₹${newest.amount})`,
+            body: `${newest.name} • ${newest.planName} • UTR: ${newest.utrNumber}`,
+            tag: `admin_upi_${newest.id}`,
+            soundType: 'info',
+          });
+        }
+      }
+
+      knownPendingIdsRef.current = currentPendingIds;
+    });
+
+    return () => unsubscribe();
+  }, [isAuthenticated, fbConnected]);
+
   const sendAdminSecurityOtp = async (purposeLabel, emailType) => {
     const code = String(Math.floor(100000 + Math.random() * 900000));
     const expires = Date.now() + 5 * 60 * 1000;
@@ -232,7 +269,6 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
     });
   };
 
-  // Step 1 & 2: Verify Math Quiz + Salted Admin Password -> Auto-Connect Cloud -> Send Email OTP
   const handleAdminCredentialSubmit = async (e) => {
     e.preventDefault();
     setLoginError('');
@@ -271,7 +307,6 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
         return;
       }
 
-      // Silently connect Firebase Cloud Auth session (tries cloudGatePass if given, else Admin password)
       const passForCloud = cloudGatePass.trim() || password;
       const fbOk = await ensureFirebaseAdminSession(masterEmail, passForCloud);
       if (fbOk) {
@@ -290,8 +325,7 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
     }
   };
 
-  // Step 3: Verify 6-Digit Admin Login OTP
-  const handleVerifyAdminLoginOtp = (e) => {
+  const handleVerifyAdminLoginOtp = async (e) => {
     e.preventDefault();
     setLoginError('');
 
@@ -324,11 +358,15 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
 
     clearRateLimit('admin_portal_login_gate_v3');
     clearRateLimit(rateKey);
+
+    // Request browser push notification permission right as Admin unlocks console
+    const perm = await requestBrowserNotificationPermission();
+    setNotifStatus(perm);
+
     createAdminSessionToken(verifiedUsername);
     setIsAuthenticated(true);
   };
 
-  // Step 4A: Start Forgot / Reset Admin Password Flow
   const handleStartAdminPasswordReset = async (e) => {
     e.preventDefault();
     setLoginError('');
@@ -356,7 +394,6 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
     }
   };
 
-  // Step 4B: Verify Reset OTP & Save New Salted Bcrypt Password Hash
   const handleCompleteAdminPasswordReset = async (e) => {
     e.preventDefault();
     setLoginError('');
@@ -412,8 +449,27 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
     }
   };
 
-  // Approve or Reject UPI Payment Request
+  const handleEnableAdminPush = async () => {
+    const perm = await requestBrowserNotificationPermission();
+    setNotifStatus(perm);
+    if (perm === 'granted') {
+      sendSystemPushNotification({
+        title: 'Admin Push Alerts Active 🔔',
+        body: 'You will get an instant notification & chime whenever a user submits a UTR payment.',
+        tag: 'admin_push_test',
+        soundType: 'success',
+      });
+    }
+  };
+
   const handlePaymentDecision = async (req, approve) => {
+    if (!fbConnected) {
+      triggerToast(
+        '⚠️ Please enter your Firebase Auth Password in the yellow Cloud Sync bar above first so the user’s live account updates in Firestore!'
+      );
+      return;
+    }
+
     await processPaymentApproval(req, approve);
 
     if (approve && req.email) {
@@ -439,12 +495,11 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
     await loadAdminData();
     triggerToast(
       approve
-        ? `Approved UTR ${req.utrNumber}! ${req.planName} unlocked for ${req.name}.`
+        ? `✅ Approved UTR ${req.utrNumber}! ${req.planName} unlocked & live notification sent to ${req.name}.`
         : `Rejected payment request (UTR: ${req.utrNumber}).`
     );
   };
 
-  // Unlock (+30d / +365d) or Lock Seller
   const handleToggleSellerLock = async (seller, daysToAdd = 30) => {
     const currentLock = evaluatePlanLockStatus(seller).isLocked;
     const now = Date.now();
@@ -464,7 +519,6 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
     );
   };
 
-  // Delete Seller Account
   const handleDeleteSeller = async (seller) => {
     const confirmed = window.confirm(
       `Delete seller "${seller.name}" (${seller.email}) permanently?`
@@ -475,7 +529,6 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
     triggerToast(`Deleted seller account: ${seller.email}`);
   };
 
-  // Pricing Editor Helpers
   const updatePlanField = (idx, field, value) => {
     setPricingPlans((prev) =>
       prev.map((p, i) => (i === idx ? { ...p, [field]: value } : p))
@@ -613,7 +666,7 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
   }, [sellers, pricingPlans]);
 
   // =========================================================================
-  // VIEW A: 4-LAYER ADMIN SECURITY GATE (Credentials + Mandatory Email OTP)
+  // VIEW A: 4-LAYER ADMIN SECURITY GATE
   // =========================================================================
   if (!isAuthenticated) {
     return (
@@ -654,7 +707,6 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
               </div>
             )}
 
-            {/* STEP 1: USERNAME + PASSWORD + OPTIONAL CLOUD SYNC + MATH QUIZ */}
             {gateView === 'credentials' && (
               <form onSubmit={handleAdminCredentialSubmit} className="space-y-4">
                 <div>
@@ -758,7 +810,6 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
               </form>
             )}
 
-            {/* STEP 2: MANDATORY 6-DIGIT EMAIL OTP BEFORE UNLOCKING CONSOLE */}
             {gateView === 'otp' && (
               <form onSubmit={handleVerifyAdminLoginOtp} className="space-y-4">
                 <div className="p-4 rounded-2xl bg-purple-50 border-2 border-purple-200 text-center">
@@ -823,7 +874,6 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
               </form>
             )}
 
-            {/* STEP 3A: RESET ADMIN PASSWORD FORM */}
             {gateView === 'reset_form' && (
               <form onSubmit={handleStartAdminPasswordReset} className="space-y-4">
                 <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 font-semibold">
@@ -879,7 +929,6 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
               </form>
             )}
 
-            {/* STEP 3B: VERIFY RESET OTP */}
             {gateView === 'reset_otp' && (
               <form onSubmit={handleCompleteAdminPasswordReset} className="space-y-4">
                 <div className="p-4 rounded-2xl bg-purple-50 border-2 border-purple-200 text-center">
@@ -918,7 +967,7 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
   }
 
   // =========================================================================
-  // VIEW B: FULL PLATFORM ADMINISTRATOR CONTROL PANEL (MOBILE + DESKTOP)
+  // VIEW B: FULL PLATFORM ADMINISTRATOR CONTROL PANEL
   // =========================================================================
   const adminNavTabs = [
     {
@@ -948,17 +997,33 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
                 SellGst-Pro <span className="text-purple-600">Master Admin</span>
               </div>
               <div className="text-[11px] text-slate-500">
-                UPI Approvals, Users, Live Pricing &amp; Support Control
+                Real-Time UPI Approvals, Push Alerts &amp; Support Control
               </div>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2">
+            {notifStatus !== 'granted' && notifStatus !== 'unsupported' ? (
+              <button
+                type="button"
+                onClick={handleEnableAdminPush}
+                className="px-2.5 sm:px-3 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 transition"
+              >
+                <Bell className="w-3.5 h-3.5" />
+                <span>Enable Push</span>
+              </button>
+            ) : (
+              <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-purple-50 border border-purple-200 text-purple-700 text-[11px] font-extrabold">
+                <Bell className="w-3.5 h-3.5" /> Live Alerts ON
+              </span>
+            )}
+
             {fbConnected && (
               <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-extrabold">
                 <CheckCircle2 className="w-3.5 h-3.5" /> Cloud Synced
               </span>
             )}
+
             <button
               type="button"
               onClick={loadAdminData}
@@ -992,18 +1057,18 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
           </div>
         )}
 
-        {/* Fallback Cloud DB Session Helper (Shown only if Firebase Auth password differs from Admin password) */}
+        {/* Cloud DB Session Helper (Shown only if Firebase Auth password differs from Admin password) */}
         {!fbConnected && (
           <form
             onSubmit={handleManualCloudSync}
-            className="p-4 rounded-2xl bg-amber-50 border border-amber-200 space-y-2"
+            className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-300 space-y-2"
           >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-start gap-2.5 text-xs text-amber-950">
                 <Database className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                 <div>
                   <strong>Cloud Firestore Sync Required:</strong> Enter your Firebase Authentication password for{' '}
-                  <code>{masterEmail}</code> once to load &amp; approve all cloud UPI requests.
+                  <code>{masterEmail}</code> once so your Approve/Reject actions update the user’s live account in Firestore.
                 </div>
               </div>
               <div className="flex items-center gap-2 shrink-0">
@@ -1024,7 +1089,7 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
             </div>
             {fbSyncError && (
               <div className="text-[11px] font-bold text-red-700 pl-6">
-                Error: {fbSyncError} (Make sure <code>sellgst-pro.pages.dev</code> is added in Firebase Console → Authentication → Settings → Authorized domains)
+                Error: {fbSyncError}
               </div>
             )}
           </form>
@@ -1104,9 +1169,7 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
           })}
         </div>
 
-        {/* =============================================================== */}
-        {/* TAB 1: CUSTOMER UPI PAYMENT APPROVAL & REJECT QUEUE             */}
-        {/* =============================================================== */}
+        {/* TAB 1: CUSTOMER UPI PAYMENT APPROVAL & REJECT QUEUE */}
         {activeTab === 'approvals' && (
           <div className="saas-card p-4 sm:p-6 space-y-4 animate-fade-up">
             <div>
@@ -1114,7 +1177,7 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
                 Customer UPI Payment Requests (Approve / Reject)
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Verify customer UTR numbers against your UPI app ({liveSettings.upiId}) and click Approve to unlock their plan automatically.
+                Verify customer UTR numbers against your UPI app ({liveSettings.upiId}) and click Approve to unlock their plan &amp; notify them immediately.
               </p>
             </div>
 
@@ -1199,9 +1262,7 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
           </div>
         )}
 
-        {/* =============================================================== */}
-        {/* TAB 2: USERS MANAGER (UNLOCK / LOCK / DELETE ACCOUNT)           */}
-        {/* =============================================================== */}
+        {/* TAB 2: USERS MANAGER */}
         {activeTab === 'sellers' && (
           <div className="saas-card p-4 sm:p-6 space-y-4 animate-fade-up">
             <div>
@@ -1294,9 +1355,7 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
           </div>
         )}
 
-        {/* =============================================================== */}
-        {/* TAB 3: 1-CLICK LIVE PRICING EDITOR (ALL 5 PLANS)                */}
-        {/* =============================================================== */}
+        {/* TAB 3: 1-CLICK LIVE PRICING EDITOR */}
         {activeTab === 'pricing_editor' && (
           <div className="space-y-5 animate-fade-up">
             <div className="saas-card p-5 border-purple-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -1428,9 +1487,7 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
           </div>
         )}
 
-        {/* =============================================================== */}
-        {/* TAB 4: LIVE SUPPORT NUMBER, ALERT EMAIL & UPI ID EDITOR         */}
-        {/* =============================================================== */}
+        {/* TAB 4: LIVE SUPPORT NUMBER, ALERT EMAIL & UPI ID EDITOR */}
         {activeTab === 'system_settings' && (
           <form
             onSubmit={handleSaveSystemSettings}
@@ -1532,9 +1589,7 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
           </form>
         )}
 
-        {/* =============================================================== */}
-        {/* TAB 5: GROWTH & TRAFFIC OVERVIEW                                */}
-        {/* =============================================================== */}
+        {/* TAB 5: GROWTH & TRAFFIC OVERVIEW */}
         {activeTab === 'analytics' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-fade-up">
             <div className="lg:col-span-7 saas-card p-6 space-y-4">
@@ -1597,9 +1652,7 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
           </div>
         )}
 
-        {/* =============================================================== */}
-        {/* TAB 6: DPDP BOT & VPN FILTER                                    */}
-        {/* =============================================================== */}
+        {/* TAB 6: DPDP BOT & VPN FILTER */}
         {activeTab === 'dpdp_traffic' && (
           <div className="saas-card p-4 sm:p-6 space-y-4 animate-fade-up">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1683,9 +1736,7 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
           </div>
         )}
 
-        {/* =============================================================== */}
-        {/* TAB 7: COLORFUL EMAIL OUTBOX                                    */}
-        {/* =============================================================== */}
+        {/* TAB 7: COLORFUL EMAIL OUTBOX */}
         {activeTab === 'email_outbox' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-fade-up">
             <div className="lg:col-span-5 saas-card p-5 space-y-3">
