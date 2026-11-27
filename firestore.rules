@@ -3,69 +3,124 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Helper: Validate basic string and timestamp hygiene
     function isValidString(val, minLen, maxLen) {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
     }
 
-    // 1. USER CREDENTIALS (Salted Slow Hash Only — Anti-Scraping Protected)
-    match /user_credentials/{emailId} {
-      // Allow single-document lookup by exact email for Login / OTP check
-      allow get: if isValidString(emailId, 5, 160);
-      // Block listing/scraping all registered emails
-      allow list: if false;
+    // Master Admin Verification (Firebase Auth UID or Verified Admin Email)
+    function isMasterAdmin() {
+      return request.auth != null && (
+        request.auth.uid == 'I0lGT4q6utSog4lt2f7CVaWlZ1J2' ||
+        (request.auth.token.email != null &&
+         request.auth.token.email.lower() == 'ritikraj3405328@gmail.com')
+      );
+    }
 
-      // Allow signup only when passwordHash is a salted bcrypt hash ($2a$ / $2b$ / $2y$)
+    // 1. MASTER ADMIN VAULT (Salted Bcrypt Password Hash & OTP Reset State)
+    match /admin_vault/{docId} {
+      allow get: if docId == 'master_credentials';
+      allow list: if false;
+      allow create, update: if docId == 'master_credentials'
+                            && request.resource.data.keys().hasAll(['username', 'passwordHash'])
+                            && request.resource.data.passwordHash is string
+                            && request.resource.data.passwordHash.matches('^\\$2[aby]\\$.{50,70}$');
+      allow delete: if false;
+    }
+
+    // 2. USER CREDENTIALS (Salted Bcrypt Hash Only — Anti-Scraping Protected)
+    match /user_credentials/{emailId} {
+      allow get: if isValidString(emailId, 5, 160);
+      allow list: if isMasterAdmin();
+
       allow create: if request.resource.data.keys().hasAll(['userId', 'email', 'passwordHash'])
                     && request.resource.data.email == emailId
                     && isValidString(request.resource.data.userId, 8, 80)
                     && request.resource.data.passwordHash is string
                     && request.resource.data.passwordHash.matches('^\\$2[aby]\\$.{50,70}$');
 
-      // Allow OTP-verified password reset without changing email or userId
-      allow update: if request.resource.data.email == resource.data.email
-                    && request.resource.data.userId == resource.data.userId
-                    && request.resource.data.passwordHash is string
-                    && request.resource.data.passwordHash.matches('^\\$2[aby]\\$.{50,70}$');
+      allow update: if isMasterAdmin() || (
+                      request.resource.data.email == resource.data.email
+                      && request.resource.data.userId == resource.data.userId
+                      && request.resource.data.passwordHash is string
+                      && request.resource.data.passwordHash.matches('^\\$2[aby]\\$.{50,70}$')
+                    );
 
-      allow delete: if false;
+      allow delete: if isMasterAdmin();
     }
 
-    // 2. SELLER PROFILES & 30-DAY PLAN LOCK STATE (Per-User ID Isolation)
+    // 3. SELLER PROFILES & 30/365-DAY PLAN LOCK STATE (Anti-Tamper Protected)
     match /sellers/{userId} {
-      // Single-user profile lookup by exact userId
       allow get: if isValidString(userId, 8, 80);
-      // Block public listing of all sellers
-      allow list: if false;
+      allow list: if isMasterAdmin();
 
+      // New signup can only start on Starter Free trial (max 31 days)
       allow create: if request.resource.data.keys().hasAll(['userId', 'email'])
                     && request.resource.data.userId == userId
-                    && isValidString(request.resource.data.email, 5, 160);
+                    && isValidString(request.resource.data.email, 5, 160)
+                    && (!('planId' in request.resource.data) || request.resource.data.planId == 'free')
+                    && (!('isAdmin' in request.resource.data) || request.resource.data.isAdmin == false);
 
-      allow update: if resource.data.userId == userId
-                    && request.resource.data.userId == userId
-                    && request.resource.data.email == resource.data.email;
+      // Users cannot extend their own expiry or unlock paid plans without Admin approval
+      allow update: if isMasterAdmin() || (
+                      resource.data.userId == userId
+                      && request.resource.data.userId == userId
+                      && request.resource.data.email == resource.data.email
+                      && (!('planExpiryMs' in request.resource.data) || request.resource.data.planExpiryMs <= resource.data.planExpiryMs)
+                      && (!('planId' in request.resource.data) || request.resource.data.planId == resource.data.planId)
+                      && (!('isAdmin' in request.resource.data) || request.resource.data.isAdmin == false)
+                    );
 
+      allow delete: if isMasterAdmin();
+    }
+
+    // 4. MANUAL UPI PAYMENT REQUESTS (Approve / Reject Queue)
+    match /payment_requests/{reqId} {
+      allow create: if request.resource.data.keys().hasAll(['userId', 'email', 'planId', 'amount', 'utrNumber', 'status'])
+                    && request.resource.data.status == 'pending'
+                    && isValidString(request.resource.data.utrNumber, 6, 40)
+                    && request.resource.data.amount is number
+                    && request.resource.data.amount > 0;
+
+      allow read, update, delete: if isMasterAdmin();
+    }
+
+    // 5. LIVE PRICING CONFIGURATION (Public Read, Admin Write Only)
+    match /pricing_config/{docId} {
+      allow read: if true;
+      allow create, update: if isMasterAdmin()
+                            && docId == 'active_plans'
+                            && request.resource.data.keys().hasAll(['plans'])
+                            && request.resource.data.plans is list;
       allow delete: if false;
     }
 
-    // 3. EMAIL ACTIVITY OUTBOX LOGS (Write-Only — Prevents Public Reading of OTPs/Leads)
+    // 6. SYSTEM CONFIG (Support WhatsApp, Alert Email, UPI ID — Public Read, Admin Write Only)
+    match /system_config/{docId} {
+      allow read: if true;
+      allow create, update: if isMasterAdmin();
+      allow delete: if false;
+    }
+
+    // 7. EMAIL ACTIVITY OUTBOX LOGS (Append-Only Audit Trail)
     match /email_outbox/{mailId} {
       allow create: if request.resource.data.keys().hasAll(['to', 'type', 'sentAtMs'])
                     && isValidString(request.resource.data.to, 5, 160)
                     && request.resource.data.type in [
                       'OTP_VERIFICATION',
+                      'ADMIN_LOGIN_OTP',
+                      'ADMIN_RESET_OTP',
                       'WELCOME_EMAIL',
                       'ADMIN_LEAD_ALERT',
-                      'PLAN_LOCK_NOTICE'
+                      'PLAN_LOCK_NOTICE',
+                      'PAYMENT_APPROVED'
                     ]
                     && request.resource.data.sentAtMs is int;
 
-      // Strictly block reading, editing, or deleting email logs from client browsers
-      allow read, update, delete: if false;
+      allow read: if isMasterAdmin();
+      allow update, delete: if false;
     }
 
-    // 4. DPDP ACT 2023 CONSENTED VISITOR & BOT/VPN LOGS (Write-Only Analytics)
+    // 8. DPDP ACT 2023 CONSENTED VISITOR & BOT/VPN LOGS
     match /dpdp_traffic/{logId} {
       allow create: if request.resource.data.keys().hasAll(['source', 'timestampMs'])
                     && request.resource.data.source in [
@@ -76,19 +131,11 @@ service cloud.firestore {
                     ]
                     && request.resource.data.timestampMs is int;
 
-      allow read, update, delete: if false;
+      allow read: if isMasterAdmin();
+      allow update, delete: if false;
     }
 
-    // 5. LIVE PRICING CONFIGURATION (Public Read for Pricing Cards)
-    match /pricing_config/{docId} {
-      allow read: if true;
-      allow create, update: if docId == 'active_plans'
-                            && request.resource.data.keys().hasAll(['plans'])
-                            && request.resource.data.plans is list;
-      allow delete: if false;
-    }
-
-    // 6. DEFAULT DENY-ALL FALLBACK (Blocks every other path automatically)
+    // 9. DEFAULT DENY-ALL FALLBACK
     match /{document=**} {
       allow read, write: if false;
     }
