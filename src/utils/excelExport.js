@@ -38,7 +38,7 @@ export async function exportExecutiveExcelReport(analyticsData, brandName = 'Sel
   const k = analyticsData.kpis;
 
   // =========================================================================
-  // TAB 1: OVERVIEW (Matches Google Sheets Screenshot Layout & Colors)
+  // TAB 1: OVERVIEW
   // =========================================================================
   const wsOverview = wb.addWorksheet('Overview', {
     views: [{ showGridLines: true }],
@@ -55,7 +55,6 @@ export async function exportExecutiveExcelReport(analyticsData, brandName = 'Sel
     { width: 18 },
   ];
 
-  // Row 1 & 2: Top Brand Purple Banner
   wsOverview.mergeCells('A1:H1');
   const titleCell = wsOverview.getCell('A1');
   titleCell.value = `${brandName.toUpperCase()} — EXECUTIVE RECONCILIATION REPORT`;
@@ -72,11 +71,9 @@ export async function exportExecutiveExcelReport(analyticsData, brandName = 'Sel
   subCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
   wsOverview.getRow(2).height = 22;
 
-  // Row 4: Section Header - Key Metrics
   wsOverview.getCell('A4').value = 'Key Metrics';
   wsOverview.getCell('A4').font = { name: 'Calibri', size: 12, bold: true, color: { argb: COLORS.purpleMain } };
 
-  // Helper to build 2-column KPI Card blocks across Rows 6-8 and 10-12
   const renderKpiCard = (startCol, endCol, labelRow, label, value, numFmt, colorArgb, subNote) => {
     wsOverview.mergeCells(`${startCol}${labelRow}:${endCol}${labelRow}`);
     wsOverview.mergeCells(`${startCol}${labelRow + 1}:${endCol}${labelRow + 1}`);
@@ -138,7 +135,6 @@ export async function exportExecutiveExcelReport(analyticsData, brandName = 'Sel
     'Per shipped order'
   );
 
-  // Row 14-18: Combined Profit & Loss
   wsOverview.getCell('A14').value = 'Combined Profit & Loss';
   wsOverview.getCell('A14').font = { size: 12, bold: true, color: { argb: COLORS.purpleMain } };
 
@@ -172,8 +168,7 @@ export async function exportExecutiveExcelReport(analyticsData, brandName = 'Sel
     styleThinBorder(right);
   });
 
-  // Row 20-31: Business Health Ratios
-  wsOverview.getCell('A20').value = 'Business Health — the ratios an analyst reads first';
+  wsOverview.getCell('A20').value = 'Business Health — Key Analyst Ratios';
   wsOverview.getCell('A20').font = { size: 12, bold: true, color: { argb: COLORS.purpleMain } };
 
   const healthRatios = [
@@ -213,8 +208,7 @@ export async function exportExecutiveExcelReport(analyticsData, brandName = 'Sel
     styleThinBorder(right);
   });
 
-  // Row 33-35: What this means for you
-  wsOverview.getCell('A33').value = 'What this means for you';
+  wsOverview.getCell('A33').value = 'Executive Summary';
   wsOverview.getCell('A33').font = { size: 12, bold: true, color: { argb: COLORS.purpleMain } };
 
   wsOverview.mergeCells('A34:H34');
@@ -226,7 +220,7 @@ export async function exportExecutiveExcelReport(analyticsData, brandName = 'Sel
   wsOverview.getCell('A35').font = { size: 10, color: { argb: COLORS.slateMuted } };
 
   // =========================================================================
-  // TAB 2: ACTION PLAN (SKU Performance & Priority Fixes)
+  // TAB 2: ACTION PLAN
   // =========================================================================
   const wsAction = wb.addWorksheet('Action Plan', {
     views: [{ showGridLines: true }],
@@ -293,7 +287,6 @@ export async function exportExecutiveExcelReport(analyticsData, brandName = 'Sel
     [pCell, skuCell, issueCell, actCell].forEach((c) => styleThinBorder(c));
   });
 
-  // Generate & trigger browser download
   const buffer = await wb.xlsx.writeBuffer();
   const blob = new Blob([buffer], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
