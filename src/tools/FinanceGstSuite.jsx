@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { jsPDF } from 'jspdf';
 import {
   Calculator,
@@ -26,7 +27,24 @@ const SUITE_TABS = [
 ];
 
 export default function FinanceGstSuite() {
-  const [activeTab, setActiveTab] = useState('margin');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialTab = searchParams.get('tab') || 'margin';
+  const [activeTab, setActiveTab] = useState(
+    SUITE_TABS.some((t) => t.id === initialTab) ? initialTab : 'margin'
+  );
+
+  // Sync activeTab whenever user clicks a Navbar / HomePage link with ?tab=...
+  useEffect(() => {
+    const qTab = searchParams.get('tab');
+    if (qTab && SUITE_TABS.some((t) => t.id === qTab)) {
+      setActiveTab(qTab);
+    }
+  }, [searchParams]);
+
+  const handleSelectTab = (tabId) => {
+    setActiveTab(tabId);
+    setSearchParams({ tab: tabId });
+  };
 
   // TAB 1: Profit Margin & Selling Price Calculator
   const [sellingPrice, setSellingPrice] = useState(799);
@@ -263,7 +281,7 @@ export default function FinanceGstSuite() {
             <button
               key={tab.id}
               type="button"
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => handleSelectTab(tab.id)}
               className={`px-4 py-2.5 rounded-full text-xs font-extrabold shrink-0 inline-flex items-center gap-1.5 transition ${
                 isActive
                   ? 'bg-purple-600 text-white shadow-sm'
