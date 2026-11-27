@@ -99,7 +99,7 @@ export const HERO_SLIDES = [
       'Every marketplace deducts 15–35% across commissions, shipping slabs & hidden return fees. SellGst-Pro matches every order ID to your bank settlement in seconds.',
     primaryCta: 'View Live Sample Report',
     primaryRoute: '/sample-report',
-    secondaryCta: 'Try 4-Step GSTR-1',
+    secondaryCta: 'Try GSTR-1 & 3B Studio',
     secondaryRoute: '/tools/gstr1-filing',
     statPill: '₹42,850 avg. hidden fee leakage caught per seller',
   },
@@ -110,20 +110,20 @@ export const HERO_SLIDES = [
     titleHighlight: 'really make money',
     subtitle:
       'Stop guessing from gross sales. Combine net marketplace payouts, product COGS, packaging, and ad spend to spot loss-making SKUs immediately.',
-    primaryCta: 'Explore Free Seller Tools',
+    primaryCta: 'Explore 32+ Free Tools',
     primaryRoute: '/tools/thermal-qr-studio',
-    secondaryCta: 'Check Pricing Plans',
+    secondaryCta: 'Compare 5 Plans',
     secondaryRoute: '/pricing',
-    statPill: '25+ Browser RAM Tools • Zero Server Upload',
+    statPill: '32+ Browser RAM Tools • Zero Server Upload',
   },
   {
-    id: 'gstr1-filing',
-    eyebrow: '4-STEP GSTR-1 COMPLIANCE ENGINE',
-    titlePrefix: 'File GSTR-1 JSON in',
+    id: 'gstr1-gstr3b-filing',
+    eyebrow: 'DUAL GSTR-1 & GSTR-3B COMPLIANCE ENGINE',
+    titlePrefix: 'File GSTR-1 & 3B JSON in',
     titleHighlight: 'under 2 minutes',
     subtitle:
-      'Upload Meesho, Amazon MTR, or Flipkart B2C reports. Auto-scan 20+ GST rules, protect negative B2CS states, and download portal-ready JSON.',
-    primaryCta: 'Launch GSTR-1 Studio',
+      'Upload Meesho, Amazon MTR, Flipkart, or Blinkit reports. Auto-scan GST rules, protect negative B2CS states, compute 18% fee ITC & download portal-ready JSON.',
+    primaryCta: 'Launch GSTR-1 & 3B Studio',
     primaryRoute: '/tools/gstr1-filing',
     secondaryCta: 'Open Sample Dashboard',
     secondaryRoute: '/sample-report',
@@ -270,7 +270,6 @@ export const MARKETPLACE_ANALYTICS = {
   },
 };
 
-// Generate tailored dataset for each of the 8 marketplaces from base ratios
 const MARKETPLACE_MULTIPLIERS = {
   amazon: { scale: 0.34, returnRate: 8.6, label: 'Amazon.in Reconciliation' },
   flipkart: { scale: 0.28, returnRate: 12.4, label: 'Flipkart Reconciliation' },
@@ -356,7 +355,7 @@ export const SELLER_TESTIMONIALS = [
     city: 'Jaipur, Rajasthan',
     marketplaces: 'Meesho + Myntra',
     quote:
-      'The 4-step GSTR-1 JSON tool and negative B2CS state protection cut our monthly GST prep from 2 full evenings down to 5 minutes.',
+      'The 4-step GSTR-1 & GSTR-3B JSON studio with negative B2CS protection cut our monthly GST prep from 2 full evenings down to 5 minutes.',
   },
   {
     name: 'Mohammed Tariq',
@@ -377,14 +376,18 @@ export const SELLER_TESTIMONIALS = [
 export const FAQ_ITEMS = [
   {
     q: 'Are my shipping labels, PDFs, and settlement CSVs uploaded to your server?',
-    a: 'No. All 25+ label croppers, PDF tools, and GSTR-1 JSON scanners run 100% locally inside your browser RAM. Your customer addresses and GST files never leave your device.',
+    a: 'No. All 32+ label croppers, PDF tools, and GSTR-1/3B JSON scanners run 100% locally inside your browser RAM. Your customer addresses and GST files never leave your device.',
   },
   {
-    q: 'How does the 30-day automatic plan lock work?',
-    a: 'Every subscription cycle is valid for exactly 30 days with zero hidden auto-debit. After 30 days, paid dashboard exports lock automatically and you receive an email alert so you only renew when you want.',
+    q: 'Does SellGst-Pro generate both GSTR-1 and GSTR-3B returns?',
+    a: 'Yes! Step 4 of our Filing Studio generates portal-ready GSTR-1 JSON (Table 4A B2B, Table 7 B2CS with Negative Guard, Table 12 HSN & Table 14 TCS), GSTR-3B JSON (Outward Liability, 18% Marketplace Fee ITC & Net Cash Challan), and a 4-Tab CA Working Excel workbook.',
   },
   {
-    q: 'Which Indian marketplaces are supported for reconciliation and GSTR-1?',
+    q: 'How do the 30-day plans and the ₹8,000 Full-Year (365 Days) plan work?',
+    a: 'You can pay via UPI and submit your 12-digit UTR number for fast Admin approval. Every plan locks cleanly at the end of its 30-day or 365-day cycle with zero surprise auto-debits.',
+  },
+  {
+    q: 'Which Indian marketplaces are supported?',
     a: 'SellGst-Pro supports Amazon.in, Flipkart, Meesho, Myntra, Nykaa, Snapdeal, FirstCry, and Blinkit — including multi-month ZIP/CSV auto-merging.',
   },
   {
@@ -393,10 +396,6 @@ export const FAQ_ITEMS = [
   },
   {
     q: 'Can I use the Free Seller Tools without paying?',
-    a: 'Yes! The 4x6 Thermal Label Cropper, Thank You QR Studio, Bulk Label Sorter, 9-in-1 PDF Toolkit, and Profit/GST Calculators are free to use.',
-  },
-  {
-    q: 'How is my data protected under India’s DPDP Act?',
-    a: 'We collect traffic analytics only after your explicit consent banner choice, hash all passwords with salted bcrypt, and isolate every seller account by strict user ID ownership.',
+    a: 'Yes! The 4x6 Thermal Label Cropper, Thank You QR Studio, Bulk Label Sorter, Scannable FBA & SKU Barcode Makers, 15-in-1 PDF Toolkit, and Profit/GST Calculators are 100% free forever.',
   },
 ];
