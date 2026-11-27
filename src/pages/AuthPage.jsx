@@ -20,6 +20,7 @@ import {
   isFirebaseConfigured,
   upsertSellerProfile,
   dispatchColorfulEmail,
+  DEFAULT_SYSTEM_CONFIG,
 } from '../firebase/config';
 import {
   hashPassword,
@@ -38,7 +39,7 @@ import {
 } from '../utils/emailTemplates';
 import { detectTrafficSource, detectBotAndVpn } from '../utils/dpdpTracker';
 
-const LOCAL_AUTH_STORE_KEY = 'sellgst_pro_auth_credentials_v1';
+const LOCAL_AUTH_STORE_KEY = 'sellgst_pro_auth_credentials_v2';
 
 async function readUserCredentialRecord(email) {
   if (isFirebaseConfigured && db) {
@@ -119,7 +120,7 @@ export default function AuthPage({ defaultMode = 'login', currentUser, onAuthSuc
     const webhookUrl = (import.meta.env.VITE_EMAIL_WEBHOOK_URL || '').trim();
     if (!webhookUrl) {
       throw new Error(
-        'Gmail OTP Relay (VITE_EMAIL_WEBHOOK_URL) is not connected yet. Add your Google Apps Script Web App URL in GitHub/Cloudflare Secrets.'
+        'Gmail OTP Relay (VITE_EMAIL_WEBHOOK_URL) is not connected yet. Add your Google Apps Script Web App URL in GitHub Secrets.'
       );
     }
 
@@ -356,7 +357,8 @@ export default function AuthPage({ defaultMode = 'login', currentUser, onAuthSuc
           meta: { userId, source },
         });
 
-        const adminLeadEmail = import.meta.env.VITE_ADMIN_ALERT_EMAIL || 'admin@sellgst-pro.in';
+        const adminLeadEmail =
+          import.meta.env.VITE_ADMIN_ALERT_EMAIL || DEFAULT_SYSTEM_CONFIG.adminAlertEmail;
         await dispatchColorfulEmail({
           to: adminLeadEmail,
           subject: `🔥 New Seller Lead (${source}): ${pendingPayload.name} — ${pendingPayload.phone}`,
@@ -517,7 +519,7 @@ export default function AuthPage({ defaultMode = 'login', currentUser, onAuthSuc
                         maxLength={13}
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
-                        placeholder="9876543210"
+                        placeholder="9661692365"
                         className="w-full pl-10 pr-3.5 py-2.5 text-sm font-semibold rounded-xl border-2 border-slate-200 focus:border-slate-950 outline-none transition"
                       />
                     </div>
