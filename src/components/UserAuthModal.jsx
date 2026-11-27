@@ -20,6 +20,7 @@ import {
   isFirebaseConfigured,
   upsertSellerProfile,
   dispatchColorfulEmail,
+  DEFAULT_SYSTEM_CONFIG,
 } from '../firebase/config';
 import {
   hashPassword,
@@ -38,7 +39,7 @@ import {
 } from '../utils/emailTemplates';
 import { detectTrafficSource, detectBotAndVpn } from '../utils/dpdpTracker';
 
-const LOCAL_AUTH_STORE_KEY = 'sellgst_pro_auth_credentials_v1';
+const LOCAL_AUTH_STORE_KEY = 'sellgst_pro_auth_credentials_v2';
 
 async function readUserCredentialRecord(email) {
   if (isFirebaseConfigured && db) {
@@ -114,7 +115,7 @@ export default function UserAuthModal({
     const webhookUrl = (import.meta.env.VITE_EMAIL_WEBHOOK_URL || '').trim();
     if (!webhookUrl) {
       throw new Error(
-        'Gmail OTP Relay (VITE_EMAIL_WEBHOOK_URL) is not connected yet. Add your Google Apps Script Web App URL in GitHub/Cloudflare Secrets.'
+        'Gmail OTP Relay (VITE_EMAIL_WEBHOOK_URL) is not connected yet. Add your Google Apps Script Web App URL in GitHub Secrets.'
       );
     }
 
@@ -349,7 +350,8 @@ export default function UserAuthModal({
           meta: { userId, source },
         });
 
-        const adminLeadEmail = import.meta.env.VITE_ADMIN_ALERT_EMAIL || 'admin@sellgst-pro.in';
+        const adminLeadEmail =
+          import.meta.env.VITE_ADMIN_ALERT_EMAIL || DEFAULT_SYSTEM_CONFIG.adminAlertEmail;
         await dispatchColorfulEmail({
           to: adminLeadEmail,
           subject: `🔥 New Seller Lead (${source}): ${pendingPayload.name} — ${pendingPayload.phone}`,
@@ -394,7 +396,7 @@ export default function UserAuthModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-sm animate-fade-up">
-      <div className="relative w-full max-w-md bg-white rounded-3xl border border-purple-200 shadow-2xl overflow-hidden">
+      <div className="relative w-full max-w-md bg-white rounded-3xl border border-purple-200 shadow-2xl overflow-hidden max-h-[92vh] overflow-y-auto">
         <div className="purple-band-gradient px-6 pt-6 pb-5 text-white">
           <button
             type="button"
@@ -419,7 +421,7 @@ export default function UserAuthModal({
           </h2>
           <p className="text-xs text-purple-100 mt-1">
             {gateReason ||
-              'Unlock GSTR-1 JSON exports, Executive Excel reports & 30-day reconciliation.'}
+              'Unlock GSTR-1 & GSTR-3B JSON exports, Executive Excel reports & reconciliation.'}
           </p>
         </div>
 
@@ -503,7 +505,7 @@ export default function UserAuthModal({
                         required
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
-                        placeholder="9876543210"
+                        placeholder="9661692365"
                         maxLength={13}
                         className="w-full pl-10 pr-3.5 py-2.5 text-sm rounded-xl border border-slate-200 focus:border-purple-500 focus:ring-2 focus:ring-purple-200 outline-none"
                       />
