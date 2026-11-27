@@ -11,9 +11,10 @@ import {
   AlertTriangle,
   Plus,
   Trash2,
-  RefreshCw,
 } from 'lucide-react';
-import { triggerBlobDownload } from '../utils/pdfEngine';
+import { triggerBlobDownload, generateCode128BarcodeDataUrl } from '../utils/pdfEngine';
+
+const DEFAULT_LIVE_URL = 'https://ritikraj3405328-web.github.io/SELLGST-PRO/';
 
 const BRANDING_TOOLS = [
   {
@@ -62,8 +63,8 @@ const BRANDING_TOOLS = [
     id: 'sku_barcode',
     label: 'SKU ID Generator',
     iconImg: './images/dashboard.webp',
-    title: 'SKU ID Generator & Printable A4 Barcode Sticker Sheet',
-    subtitle: 'Standardize warehouse SKU codes and generate a 24-up A4 barcode PDF for FBA / FBF inventory.',
+    title: 'SKU ID Generator & Scannable Code-128 Barcode Sheet',
+    subtitle: 'Standardize warehouse SKU codes and generate a 24-up A4 scannable barcode PDF for FBA / FBF inventory.',
   },
 ];
 
@@ -92,48 +93,47 @@ export default function ImageSkuStudio() {
     BRANDING_TOOLS.some((t) => t.id === initialTab) ? initialTab : 'watermark'
   );
 
-  // Shared Uploaded Product Images State: [{ name, dataUrl, sizeKb, width, height }]
   const [imageItems, setImageItems] = useState([]);
   const [previewDataUrl, setPreviewDataUrl] = useState('');
   const [previewStats, setPreviewStats] = useState({ origKb: 0, newKb: 0, dims: '' });
   const [processingImages, setProcessingImages] = useState(false);
 
-  // Tab 1: Watermark / Logo State
+  // Tab 1: Watermark / Logo
   const [watermarkText, setWatermarkText] = useState('SELLGST-PRO VERIFIED');
   const [watermarkPosition, setWatermarkPosition] = useState('bottom_right');
   const [watermarkOpacity, setWatermarkOpacity] = useState(0.7);
   const [logoOverlayUrl, setLogoOverlayUrl] = useState('');
 
-  // Tab 2: Compressor State
+  // Tab 2: Compressor
   const [compressQuality, setCompressQuality] = useState(0.68);
 
-  // Tab 3: Resizer State
+  // Tab 3: Resizer
   const [targetWidth, setTargetWidth] = useState(1000);
   const [targetHeight, setTargetHeight] = useState(1000);
-  const [fitMode, setFitMode] = useState('contain_white'); // 'contain_white' | 'cover_crop'
+  const [fitMode, setFitMode] = useState('contain_white');
 
-  // Tab 4: Converter State
-  const [targetFormat, setTargetFormat] = useState('image/jpeg'); // 'image/jpeg' | 'image/png' | 'image/webp'
+  // Tab 4: Converter
+  const [targetFormat, setTargetFormat] = useState('image/jpeg');
 
-  // Tab 5: Thank You Card Maker State (5 Designs: design-1.webp to design-5.webp)
+  // Tab 5: Thank You Card Maker
   const [selectedDesignId, setSelectedDesignId] = useState('design-1');
   const [cardStoreName, setCardStoreName] = useState('SELLGST-PRO STORE');
   const [cardHeadline, setCardHeadline] = useState('Thank You for Your Order!');
   const [cardMessage, setCardMessage] = useState(
     'Loved your purchase? Scan the QR code to rate us 5★ & unlock warranty support.'
   );
-  const [cardQrUrl, setCardQrUrl] = useState('https://sellgst-pro.pages.dev');
+  const [cardQrUrl, setCardQrUrl] = useState(DEFAULT_LIVE_URL);
   const [cardQrPreview, setCardQrPreview] = useState('');
-  const [cardPrintFormat, setCardPrintFormat] = useState('4x6'); // '4x6' | 'a4_4up'
+  const [cardPrintFormat, setCardPrintFormat] = useState('4x6');
 
-  // Tab 6: Standalone Store QR Sticker Designer State
+  // Tab 6: Standalone Store QR Sticker Designer
   const [qrStoreName, setQrStoreName] = useState('SELLGST-PRO STORE');
   const [qrHeadline, setQrHeadline] = useState('Scan for 5★ Review & Warranty');
-  const [qrTargetUrl, setQrTargetUrl] = useState('https://sellgst-pro.pages.dev');
+  const [qrTargetUrl, setQrTargetUrl] = useState(DEFAULT_LIVE_URL);
   const [qrColorHex, setQrColorHex] = useState('#4C1D95');
   const [qrPreviewUrl, setQrPreviewUrl] = useState('');
 
-  // Tab 7: SKU ID & Barcode Sheet State
+  // Tab 7: SKU ID & Scannable Barcode Sheet
   const [brandPrefix, setBrandPrefix] = useState('SGP');
   const [categoryCode, setCategoryCode] = useState('ELEC');
   const [variantName, setVariantName] = useState('PRO-BLK');
@@ -164,10 +164,9 @@ export default function ImageSkuStudio() {
     setErrorMsg('');
   };
 
-  // Render live QR for Thank You Card Maker
   useEffect(() => {
     let active = true;
-    QRCode.toDataURL(cardQrUrl.trim() || 'https://sellgst-pro.pages.dev', {
+    QRCode.toDataURL(cardQrUrl.trim() || DEFAULT_LIVE_URL, {
       width: 240,
       margin: 1,
       color: { dark: '#1e1b4b', light: '#ffffff' },
@@ -181,10 +180,9 @@ export default function ImageSkuStudio() {
     };
   }, [cardQrUrl]);
 
-  // Render live QR for Standalone QR Generator
   useEffect(() => {
     let active = true;
-    QRCode.toDataURL(qrTargetUrl.trim() || 'https://sellgst-pro.pages.dev', {
+    QRCode.toDataURL(qrTargetUrl.trim() || DEFAULT_LIVE_URL, {
       width: 280,
       margin: 2,
       color: { dark: qrColorHex || '#4C1D95', light: '#FFFFFF' },
@@ -198,7 +196,6 @@ export default function ImageSkuStudio() {
     };
   }, [qrTargetUrl, qrColorHex]);
 
-  // Core Canvas Processor for Watermark, Compressor, Resizer, and Format Converter
   const processSingleImageInRam = (item) =>
     new Promise((resolve, reject) => {
       const img = new Image();
@@ -223,7 +220,6 @@ export default function ImageSkuStudio() {
         canvas.height = outH;
         const ctx = canvas.getContext('2d');
 
-        // White background fill (prevents black background when converting transparent PNG -> JPG)
         ctx.fillStyle = '#FFFFFF';
         ctx.fillRect(0, 0, outW, outH);
 
@@ -241,7 +237,6 @@ export default function ImageSkuStudio() {
           ctx.drawImage(img, 0, 0, outW, outH);
         }
 
-        // Apply Watermark / Logo when in Watermark tab
         if (activeTab === 'watermark') {
           ctx.save();
           ctx.globalAlpha = Number(watermarkOpacity) || 0.7;
@@ -297,16 +292,8 @@ export default function ImageSkuStudio() {
           ctx.restore();
         }
 
-        const outMime =
-          activeTab === 'converter'
-            ? targetFormat
-            : activeTab === 'compressor'
-            ? 'image/jpeg'
-            : 'image/jpeg';
-
-        const quality =
-          activeTab === 'compressor' ? Number(compressQuality) || 0.68 : 0.9;
-
+        const outMime = activeTab === 'converter' ? targetFormat : 'image/jpeg';
+        const quality = activeTab === 'compressor' ? Number(compressQuality) || 0.68 : 0.9;
         const outDataUrl = canvas.toDataURL(outMime, quality);
         const approxNewKb = Math.max(1, Math.round((outDataUrl.length * 3) / 4 / 1024));
 
@@ -321,9 +308,11 @@ export default function ImageSkuStudio() {
       img.src = item.dataUrl;
     });
 
-  // Live preview updater for image tools
   useEffect(() => {
-    if (!imageItems.length || !['watermark', 'compressor', 'resizer', 'converter'].includes(activeTab)) {
+    if (
+      !imageItems.length ||
+      !['watermark', 'compressor', 'resizer', 'converter'].includes(activeTab)
+    ) {
       setPreviewDataUrl('');
       return;
     }
@@ -471,26 +460,23 @@ export default function ImageSkuStudio() {
     }
   };
 
-  // --- THANK YOU CARD MAKER COMPOSITOR & DOWNLOADER (design-1.webp to design-5.webp) ---
   const renderThankYouCardCanvas = () =>
-    new Promise((resolve, reject) => {
+    new Promise((resolve) => {
       const designObj =
         THANK_YOU_DESIGNS.find((d) => d.id === selectedDesignId) || THANK_YOU_DESIGNS[0];
 
       const canvas = document.createElement('canvas');
       canvas.width = 1200;
-      canvas.height = 1800; // 4x6 Ratio at 300 DPI
+      canvas.height = 1800;
       const ctx = canvas.getContext('2d');
 
       const drawCardOverlay = () => {
-        // Frosted White Content Card Panel over Designer Background
         ctx.fillStyle = 'rgba(255, 255, 255, 0.93)';
         ctx.fillRect(90, 140, 1020, 1520);
         ctx.strokeStyle = designObj.accent;
         ctx.lineWidth = 10;
         ctx.strokeRect(90, 140, 1020, 1520);
 
-        // Top Store Name Pill
         ctx.fillStyle = designObj.accent;
         ctx.fillRect(240, 210, 720, 68);
         ctx.fillStyle = '#FFFFFF';
@@ -498,17 +484,14 @@ export default function ImageSkuStudio() {
         ctx.textAlign = 'center';
         ctx.fillText((cardStoreName || 'SELLGST-PRO STORE').toUpperCase().slice(0, 28), 600, 255);
 
-        // Thank You Headline
         ctx.fillStyle = '#0F172A';
         ctx.font = 'bold 58px sans-serif';
         ctx.fillText((cardHeadline || 'Thank You for Your Order!').slice(0, 28), 600, 405);
 
-        // 5 Gold Stars
         ctx.fillStyle = '#F59E0B';
         ctx.font = 'bold 48px sans-serif';
         ctx.fillText('★ ★ ★ ★ ★', 600, 485);
 
-        // Wrapped Message Lines
         ctx.fillStyle = '#334155';
         ctx.font = '32px sans-serif';
         const msg = (cardMessage || '').trim();
@@ -519,7 +502,6 @@ export default function ImageSkuStudio() {
           ctx.fillText(msg.slice(splitIdx).trim(), 600, 625);
         }
 
-        // Draw Scannable QR Code in Center
         const finishDraw = () => {
           ctx.fillStyle = designObj.accent;
           ctx.font = 'bold 30px sans-serif';
@@ -606,7 +588,6 @@ export default function ImageSkuStudio() {
     }
   };
 
-  // --- STANDALONE QR DOWNLOADERS ---
   const handleDownloadQrPng = async () => {
     if (!qrPreviewUrl) return;
     const res = await fetch(qrPreviewUrl);
@@ -646,7 +627,6 @@ export default function ImageSkuStudio() {
     setStatusMsg('Downloaded 300 DPI printable QR Sticker PDF!');
   };
 
-  // --- SKU GENERATOR & BARCODE SHEET ---
   const handleAddGeneratedSku = (e) => {
     e.preventDefault();
     const p1 = (brandPrefix || 'SGP').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
@@ -664,7 +644,7 @@ export default function ImageSkuStudio() {
         qty: Math.max(1, Math.min(96, Number(newLabelQty) || 12)),
       },
     ]);
-    setStatusMsg(`Generated SKU "${code}" and added to print sheet.`);
+    setStatusMsg(`Generated SKU "${code}" and added to scannable barcode sheet.`);
   };
 
   const handleDownloadBarcodeSheetPdf = () => {
@@ -677,6 +657,18 @@ export default function ImageSkuStudio() {
     const marginY = 24;
     const cellW = (595.28 - marginX * 2) / cols;
     const cellH = (841.89 - marginY * 2) / rows;
+
+    // Pre-generate real scannable Code-128 barcode image for each SKU
+    const barcodeCache = {};
+    skuList.forEach((item) => {
+      if (!barcodeCache[item.sku]) {
+        barcodeCache[item.sku] = generateCode128BarcodeDataUrl(item.sku, {
+          width: 2,
+          height: 52,
+          displayValue: false,
+        });
+      }
+    });
 
     const expandedLabels = [];
     skuList.forEach((item) => {
@@ -702,19 +694,10 @@ export default function ImageSkuStudio() {
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8);
       doc.setTextColor(15, 23, 42);
-      doc.text(item.title.slice(0, 28), x + cellW / 2, y + 18, { align: 'center' });
+      doc.text(item.title.slice(0, 28), x + cellW / 2, y + 17, { align: 'center' });
 
-      const barStartX = x + 22;
-      const barWidthTotal = cellW - 44;
-      const barsCount = 42;
-      const stepW = barWidthTotal / barsCount;
-      doc.setFillColor(15, 23, 42);
-      for (let b = 0; b < barsCount; b++) {
-        const charCode = item.sku.charCodeAt(b % item.sku.length) || 65;
-        if ((charCode + b) % 2 === 0 || b % 5 === 0) {
-          doc.rect(barStartX + b * stepW, y + 25, Math.max(1.1, stepW * 0.58), 32, 'F');
-        }
-      }
+      // Embed real scannable Code-128 Barcode PNG
+      doc.addImage(barcodeCache[item.sku], 'PNG', x + 18, y + 22, cellW - 36, 36);
 
       doc.setFont('courier', 'bold');
       doc.setFontSize(8.5);
@@ -728,9 +711,9 @@ export default function ImageSkuStudio() {
       });
     });
 
-    doc.save(`SellGst-Pro_SKU_Barcodes_${expandedLabels.length}Labels.pdf`);
+    doc.save(`SellGst-Pro_Scannable_SKU_Barcodes_${expandedLabels.length}Labels.pdf`);
     setStatusMsg(
-      `Downloaded A4 Barcode Sheet PDF with ${expandedLabels.length} printable SKU stickers!`
+      `Downloaded A4 Scannable Code-128 Barcode Sheet PDF with ${expandedLabels.length} SKU stickers!`
     );
   };
 
@@ -738,8 +721,7 @@ export default function ImageSkuStudio() {
   const isImageProcessorTab = ['watermark', 'compressor', 'resizer', 'converter'].includes(activeTab);
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-      {/* Header */}
+    <div className="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 py-8 w-full">
       <div className="mb-6">
         <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-100 text-purple-700 text-[11px] font-extrabold uppercase tracking-wider mb-2">
           100% FREE FOREVER • 7 BRANDING &amp; IMAGE UTILITIES IN RAM
@@ -754,11 +736,10 @@ export default function ImageSkuStudio() {
           <span>Product Images, Thank You Card &amp; Branding Studio</span>
         </h1>
         <p className="text-xs sm:text-sm text-slate-600 mt-1.5">
-          Watermark catalog photos, compress file sizes, resize to exact pixels, convert JPG/PNG/WebP, design Thank You insert cards &amp; print SKU barcodes.
+          Watermark catalog photos, compress file sizes, resize to exact pixels, convert JPG/PNG/WebP, design Thank You insert cards &amp; print scannable SKU barcodes.
         </p>
       </div>
 
-      {/* 7 Tool Pill Tabs with Exact .webp Icons */}
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 mb-5">
         {BRANDING_TOOLS.map((tool) => {
           const active = activeTab === tool.id;
@@ -801,11 +782,7 @@ export default function ImageSkuStudio() {
         </div>
       )}
 
-      {/* Marked-Box Studio Workspace */}
-      <div className="studio-workspace p-5 sm:p-7">
-        {/* =============================================================== */}
-        {/* TABS 1–4: WATERMARK / COMPRESSOR / RESIZER / FORMAT CONVERTER   */}
-        {/* =============================================================== */}
+      <div className="studio-workspace p-4 sm:p-7">
         {isImageProcessorTab && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-fade-up">
             <div className="lg:col-span-7 space-y-4">
@@ -850,7 +827,6 @@ export default function ImageSkuStudio() {
                 </p>
               </div>
 
-              {/* Controls for Tab 1: Watermark / Logo */}
               {activeTab === 'watermark' && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
@@ -917,7 +893,6 @@ export default function ImageSkuStudio() {
                 </div>
               )}
 
-              {/* Controls for Tab 2: Compressor */}
               {activeTab === 'compressor' && (
                 <div className="p-4 rounded-2xl bg-purple-50/60 border border-purple-200 space-y-2">
                   <div className="flex items-center justify-between text-xs font-extrabold text-purple-900">
@@ -939,7 +914,6 @@ export default function ImageSkuStudio() {
                 </div>
               )}
 
-              {/* Controls for Tab 3: Resizer */}
               {activeTab === 'resizer' && (
                 <div className="space-y-3">
                   <div className="flex flex-wrap gap-1.5">
@@ -998,7 +972,6 @@ export default function ImageSkuStudio() {
                 </div>
               )}
 
-              {/* Controls for Tab 4: Format Converter */}
               {activeTab === 'converter' && (
                 <div className="p-4 rounded-2xl bg-purple-50/60 border border-purple-200">
                   <label className="block text-[11px] font-bold text-purple-900 mb-2">
@@ -1042,7 +1015,6 @@ export default function ImageSkuStudio() {
               </button>
             </div>
 
-            {/* Live Canvas Preview */}
             <div className="lg:col-span-5">
               <div className="saas-card p-4 bg-slate-50/70 border-purple-200 h-full flex flex-col justify-between">
                 <div className="flex items-center justify-between mb-2">
@@ -1054,7 +1026,7 @@ export default function ImageSkuStudio() {
                   )}
                 </div>
 
-                <div className="aspect-square bg-white rounded-xl border border-slate-200 overflow-hidden flex items-center justify-center">
+                <div className="print-safe-white aspect-square rounded-xl border border-slate-200 overflow-hidden flex items-center justify-center">
                   {previewDataUrl ? (
                     <img
                       src={previewDataUrl}
@@ -1072,9 +1044,7 @@ export default function ImageSkuStudio() {
           </div>
         )}
 
-        {/* =============================================================== */}
-        {/* TAB 5: DESIGNER THANK YOU CARD MAKER (design-1 to design-5)     */}
-        {/* =============================================================== */}
+        {/* TAB 5: DESIGNER THANK YOU CARD MAKER (DARK-MODE PURE WHITE ISOLATED) */}
         {activeTab === 'thank_you' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-fade-up">
             <div className="lg:col-span-7 space-y-4">
@@ -1085,7 +1055,6 @@ export default function ImageSkuStudio() {
                 <p className="text-xs text-slate-500 mt-0.5">{activeToolMeta.subtitle}</p>
               </div>
 
-              {/* 5 Real Card Template Thumbnails (design-1.webp to design-5.webp) */}
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 mb-2">
                   Choose Card Background Design (5 Templates)
@@ -1201,7 +1170,6 @@ export default function ImageSkuStudio() {
               </div>
             </div>
 
-            {/* Live Thank You Card Preview */}
             <div className="lg:col-span-5 flex items-center justify-center">
               <div className="relative w-full max-w-[290px] aspect-[2/3] rounded-2xl overflow-hidden border-2 border-purple-300 shadow-lg flex items-center justify-center p-4">
                 <img
@@ -1212,20 +1180,22 @@ export default function ImageSkuStudio() {
                   alt="Card Background"
                   className="absolute inset-0 w-full h-full object-cover"
                 />
-                <div className="relative z-10 w-full h-full bg-white/95 rounded-xl p-4 flex flex-col items-center justify-between text-center border border-purple-200">
+                <div className="print-safe-white relative z-10 w-full h-full rounded-xl p-4 flex flex-col items-center justify-between text-center border border-purple-200">
                   <span className="px-3 py-1 rounded-lg bg-purple-700 text-white text-[10px] font-extrabold uppercase tracking-wider">
                     {cardStoreName || 'SELLGST-PRO STORE'}
                   </span>
 
                   <div>
-                    <div className="text-sm font-extrabold text-slate-900">{cardHeadline}</div>
+                    <div className="print-safe-text text-sm font-extrabold text-slate-900">
+                      {cardHeadline}
+                    </div>
                     <div className="text-amber-400 text-sm mt-0.5">★★★★★</div>
-                    <p className="text-[10px] text-slate-600 mt-1.5 leading-snug line-clamp-3">
+                    <p className="print-safe-text text-[10px] text-slate-600 mt-1.5 leading-snug line-clamp-3">
                       {cardMessage}
                     </p>
                   </div>
 
-                  <div className="p-2 bg-white rounded-xl border border-slate-200">
+                  <div className="print-safe-white p-2 rounded-xl border border-slate-200">
                     {cardQrPreview && (
                       <img src={cardQrPreview} alt="Card QR" className="w-24 h-24 object-contain" />
                     )}
@@ -1240,9 +1210,7 @@ export default function ImageSkuStudio() {
           </div>
         )}
 
-        {/* =============================================================== */}
-        {/* TAB 6: STANDALONE STORE QR STICKER DESIGNER                     */}
-        {/* =============================================================== */}
+        {/* TAB 6: STANDALONE STORE QR STICKER DESIGNER (DARK-MODE PURE WHITE ISOLATED) */}
         {activeTab === 'qr_studio' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-fade-up">
             <div className="lg:col-span-7 space-y-4">
@@ -1326,25 +1294,27 @@ export default function ImageSkuStudio() {
             </div>
 
             <div className="lg:col-span-5 flex items-center justify-center">
-              <div className="w-full max-w-[280px] p-5 rounded-2xl border-2 border-purple-500 bg-purple-50/40 text-center space-y-2.5 shadow-sm">
+              <div className="print-safe-white w-full max-w-[280px] p-5 rounded-2xl border-2 border-purple-500 text-center space-y-2.5 shadow-sm">
                 <div className="text-xs font-extrabold uppercase tracking-wider text-purple-800">
                   {qrStoreName || 'SELLGST-PRO STORE'}
                 </div>
-                <div className="bg-white p-3 rounded-xl border border-purple-200 inline-block">
+                <div className="print-safe-white p-3 rounded-xl border border-purple-200 inline-block">
                   {qrPreviewUrl && (
                     <img src={qrPreviewUrl} alt="Store QR" className="w-40 h-40 object-contain" />
                   )}
                 </div>
-                <div className="text-xs font-extrabold text-slate-900">{qrHeadline}</div>
-                <div className="text-[10px] text-slate-500 truncate">{qrTargetUrl}</div>
+                <div className="print-safe-text text-xs font-extrabold text-slate-900">
+                  {qrHeadline}
+                </div>
+                <div className="print-safe-text text-[10px] text-slate-500 truncate">
+                  {qrTargetUrl}
+                </div>
               </div>
             </div>
           </div>
         )}
 
-        {/* =============================================================== */}
-        {/* TAB 7: SKU ID & PRINTABLE BARCODE SHEET GENERATOR               */}
-        {/* =============================================================== */}
+        {/* TAB 7: SKU ID & SCANNABLE BARCODE SHEET GENERATOR */}
         {activeTab === 'sku_barcode' && (
           <div className="space-y-5 animate-fade-up">
             <div>
@@ -1462,7 +1432,7 @@ export default function ImageSkuStudio() {
               className="w-full py-3.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs sm:text-sm font-extrabold shadow-lg shadow-purple-200 flex items-center justify-center gap-2 transition"
             >
               <Download className="w-4 h-4" />
-              Download A4 Barcode Sticker Sheet PDF
+              Download Scannable A4 Code-128 Barcode Sheet PDF
             </button>
           </div>
         )}
