@@ -1,12 +1,3 @@
-/**
- * SellGst-Pro Colorful HTML Email Templates (Gmail & Mobile Optimized)
- * Includes:
- * 1. buildOtpEmailTemplate (6-Digit Verification OTP)
- * 2. buildWelcomeEmailTemplate (First-Time Seller Welcome + 30-Day Cycle Info)
- * 3. buildAdminLeadAlertTemplate (Instant Admin Lead Alert with Source & VPN/Bot Badge)
- * 4. buildPlanLockNoticeTemplate (30-Day Plan Expiry & Automatic Lock Notice)
- */
-
 function escapeHtml(str) {
   return String(str || '')
     .replace(/&/g, '&amp;')
@@ -15,8 +6,9 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+const LIVE_SITE_URL = 'https://ritikraj3405328-web.github.io/SELLGST-PRO';
+
 function wrapEmailLayout({ accentHeaderBg, badgeText, badgeBg, badgeColor, headline, subheadline, innerHtml }) {
-  const appUrl = 'https://sellgst-pro.pages.dev';
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -29,8 +21,6 @@ function wrapEmailLayout({ accentHeaderBg, badgeText, badgeBg, badgeColor, headl
     <tr>
       <td align="center">
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background-color:#ffffff;border-radius:20px;overflow:hidden;border:1px solid #ddd6fe;box-shadow:0 10px 28px rgba(109,40,217,0.12);">
-          
-          <!-- Colorful Top Gradient Banner -->
           <tr>
             <td style="background:${accentHeaderBg};padding:28px 26px;text-align:left;">
               <div style="display:inline-block;background-color:${badgeBg};color:${badgeColor};font-size:11px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;padding:5px 12px;border-radius:999px;margin-bottom:12px;">
@@ -44,26 +34,21 @@ function wrapEmailLayout({ accentHeaderBg, badgeText, badgeBg, badgeColor, headl
               </p>
             </td>
           </tr>
-
-          <!-- Main Content Body -->
           <tr>
             <td style="padding:26px;">
               ${innerHtml}
             </td>
           </tr>
-
-          <!-- Footer Strip -->
           <tr>
             <td style="background-color:#faf8ff;border-top:1px solid #ede9fe;padding:18px 26px;text-align:center;">
               <p style="margin:0;font-size:12px;font-weight:700;color:#5b21b6;">
-                SellGst-Pro • Indian eCommerce Reconciliation &amp; GSTR-1 Suite
+                SellGst-Pro • Indian eCommerce Reconciliation, GSTR-1 &amp; GSTR-3B Suite
               </p>
               <p style="margin:5px 0 0 0;font-size:11px;color:#64748b;">
-                100% Browser-RAM Privacy • Zero Auto-Debit Policy • <a href="${appUrl}" style="color:#7c3aed;text-decoration:none;font-weight:700;">Open Portal</a>
+                100% Browser-RAM Privacy • Zero Auto-Debit Policy • <a href="${LIVE_SITE_URL}/" style="color:#7c3aed;text-decoration:none;font-weight:700;">Open Portal</a>
               </p>
             </td>
           </tr>
-
         </table>
       </td>
     </tr>
@@ -72,19 +57,16 @@ function wrapEmailLayout({ accentHeaderBg, badgeText, badgeBg, badgeColor, headl
 </html>`;
 }
 
-/**
- * 1. Colorful 6-Digit OTP Verification Email
- */
-export function buildOtpEmailTemplate({ otp, email, expiryMinutes = 5 }) {
+export function buildOtpEmailTemplate({ otp, email, expiryMinutes = 5, purpose = 'Seller Verification' }) {
   const safeOtp = escapeHtml(otp);
   const safeEmail = escapeHtml(email);
+  const safePurpose = escapeHtml(purpose);
 
   const innerHtml = `
     <p style="margin:0 0 14px 0;font-size:14px;color:#334155;line-height:1.6;">
-      Namaste Seller, use the 6-digit verification code below to verify <strong style="color:#0f172a;">${safeEmail}</strong>:
+      Namaste, use the 6-digit security code below for <strong>${safePurpose}</strong> (<strong style="color:#0f172a;">${safeEmail}</strong>):
     </p>
 
-    <!-- Highlighted Purple OTP Box -->
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:18px 0;">
       <tr>
         <td align="center" style="background-color:#f5f3ff;border:2px dashed #7c3aed;border-radius:16px;padding:22px 16px;">
@@ -101,26 +83,22 @@ export function buildOtpEmailTemplate({ otp, email, expiryMinutes = 5 }) {
       </tr>
     </table>
 
-    <!-- Security Notice Box -->
     <div style="background-color:#fffbeb;border:1px solid #fde68a;border-radius:12px;padding:12px 14px;font-size:12px;color:#92400e;line-height:1.5;">
-      <strong>Security Tip:</strong> SellGst-Pro never asks for your OTP or password on phone or WhatsApp. If you did not request this code, you can safely ignore this email.
+      <strong>Security Alert:</strong> Never share this 6-digit OTP with anyone. If you did not initiate this request, immediately change your password.
     </div>
   `;
 
   return wrapEmailLayout({
     accentHeaderBg: 'linear-gradient(135deg,#4c1d95 0%,#7c3aed 100%)',
-    badgeText: 'SELLGST-PRO VERIFIED ACCESS',
+    badgeText: 'SELLGST-PRO SECURITY GATE',
     badgeBg: '#fde68a',
     badgeColor: '#78350f',
     headline: 'Your 6-Digit Verification OTP',
-    subheadline: 'Complete your secure seller verification in seconds.',
+    subheadline: safePurpose,
     innerHtml,
   });
 }
 
-/**
- * 2. Colorful First-Time Seller Welcome Email
- */
 export function buildWelcomeEmailTemplate({ name, email, phone, planName, expiryDateStr }) {
   const safeName = escapeHtml(name || 'Super Seller');
   const safeEmail = escapeHtml(email);
@@ -133,12 +111,11 @@ export function buildWelcomeEmailTemplate({ name, email, phone, planName, expiry
       Welcome aboard, <strong style="color:#0f172a;">${safeName}</strong>! Your SellGst-Pro seller workspace is now verified and active.
     </p>
 
-    <!-- Account Summary Card -->
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:14px;margin:16px 0;">
       <tr>
         <td style="padding:16px;">
           <div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:0.08em;color:#7c3aed;margin-bottom:10px;">
-            YOUR ACCOUNT &amp; 30-DAY CYCLE DETAILS
+            YOUR ACCOUNT &amp; CYCLE DETAILS
           </div>
           <table role="presentation" width="100%" cellspacing="0" cellpadding="4" style="font-size:13px;color:#1e293b;">
             <tr>
@@ -154,7 +131,7 @@ export function buildWelcomeEmailTemplate({ name, email, phone, planName, expiry
               <td align="right" style="font-weight:800;color:#059669;">${safePlan}</td>
             </tr>
             <tr>
-              <td style="color:#64748b;font-weight:600;">30-Day Auto-Lock Date:</td>
+              <td style="color:#64748b;font-weight:600;">Auto-Lock Date:</td>
               <td align="right" style="font-weight:700;color:#b45309;">${safeExpiry}</td>
             </tr>
           </table>
@@ -162,21 +139,8 @@ export function buildWelcomeEmailTemplate({ name, email, phone, planName, expiry
       </tr>
     </table>
 
-    <!-- 3 Colorful Feature Pills -->
-    <div style="margin:16px 0;font-size:13px;line-height:1.6;">
-      <div style="padding:10px 12px;background-color:#f5f3ff;border-left:4px solid #7c3aed;border-radius:8px;margin-bottom:8px;">
-        <strong style="color:#5b21b6;">1. 4-Step GSTR-1 JSON Studio:</strong> Auto-scan 20+ rules &amp; protect negative B2CS states.
-      </div>
-      <div style="padding:10px 12px;background-color:#ecfdf5;border-left:4px solid #059669;border-radius:8px;margin-bottom:8px;">
-        <strong style="color:#065f46;">2. Colored 2-Tab Executive Excel:</strong> Export Overview + Action Plan profit reports in 1 click.
-      </div>
-      <div style="padding:10px 12px;background-color:#fffbeb;border-left:4px solid #d97706;border-radius:8px;">
-        <strong style="color:#92400e;">3. 32 Free Browser-RAM Tools:</strong> Crop 4×6 thermal labels, FBA barcodes &amp; QR cards with zero server upload.
-      </div>
-    </div>
-
     <div style="text-align:center;margin-top:22px;">
-      <a href="https://sellgst-pro.pages.dev/dashboard" style="display:inline-block;background-color:#7c3aed;color:#ffffff;font-size:13px;font-weight:800;text-decoration:none;padding:13px 26px;border-radius:12px;">
+      <a href="${LIVE_SITE_URL}/#/dashboard" style="display:inline-block;background-color:#7c3aed;color:#ffffff;font-size:13px;font-weight:800;text-decoration:none;padding:13px 26px;border-radius:12px;">
         Open Seller Dashboard &rarr;
       </a>
     </div>
@@ -188,14 +152,11 @@ export function buildWelcomeEmailTemplate({ name, email, phone, planName, expiry
     badgeBg: '#dcfce7',
     badgeColor: '#065f46',
     headline: `Welcome, ${safeName}!`,
-    subheadline: 'Your 30-day Indian marketplace reconciliation & GST workspace is ready.',
+    subheadline: 'Your Indian marketplace reconciliation, GSTR-1 & GSTR-3B workspace is ready.',
     innerHtml,
   });
 }
 
-/**
- * 3. Colorful Admin Lead Alert Email (Sent to Admin on Every New Verified Signup)
- */
 export function buildAdminLeadAlertTemplate({
   name,
   email,
@@ -219,7 +180,7 @@ export function buildAdminLeadAlertTemplate({
 
   const innerHtml = `
     <p style="margin:0 0 14px 0;font-size:14px;color:#334155;line-height:1.5;">
-      A new seller just verified their email via 6-digit OTP on <strong>SellGst-Pro</strong>:
+      A new seller verified their account on <strong>SellGst-Pro</strong>:
     </p>
 
     <table role="presentation" width="100%" cellspacing="0" cellpadding="8" style="background-color:#f8fafc;border:1px solid #cbd5e1;border-radius:14px;font-size:13px;">
@@ -244,13 +205,13 @@ export function buildAdminLeadAlertTemplate({
         <td>${securityBadge}</td>
       </tr>
       <tr>
-        <td style="color:#64748b;font-weight:700;">Signup Time:</td>
+        <td style="color:#64748b;font-weight:700;">Time:</td>
         <td style="color:#334155;font-weight:600;">${safeTime}</td>
       </tr>
     </table>
 
     <div style="text-align:center;margin-top:20px;">
-      <a href="https://sellgst-pro.pages.dev/admin" style="display:inline-block;background-color:#0f172a;color:#ffffff;font-size:12px;font-weight:800;text-decoration:none;padding:12px 22px;border-radius:10px;">
+      <a href="${LIVE_SITE_URL}/#/admin" style="display:inline-block;background-color:#0f172a;color:#ffffff;font-size:12px;font-weight:800;text-decoration:none;padding:12px 22px;border-radius:10px;">
         Open Admin Console &rarr;
       </a>
     </div>
@@ -258,52 +219,85 @@ export function buildAdminLeadAlertTemplate({
 
   return wrapEmailLayout({
     accentHeaderBg: 'linear-gradient(135deg,#1e1b4b 0%,#6d28d9 100%)',
-    badgeText: `🔥 NEW SELLER LEAD • ${safeSource.toUpperCase()}`,
+    badgeText: `🔥 NEW SELLER ACTIVITY • ${safeSource.toUpperCase()}`,
     badgeBg: '#fef3c7',
     badgeColor: '#92400e',
     headline: `${safeName} (${safePhone})`,
-    subheadline: `Acquired via ${safeSource} • OTP Verified Seller Account`,
+    subheadline: `Channel: ${safeSource}`,
     innerHtml,
   });
 }
 
-/**
- * 4. Colorful 30-Day Plan Expiry & Automatic Lock Notice Email
- */
+export function buildPaymentApprovedTemplate({ name, planName, amount, utrNumber, expiryDateStr }) {
+  const safeName = escapeHtml(name || 'Seller');
+  const safePlan = escapeHtml(planName);
+  const safeUtr = escapeHtml(utrNumber);
+  const safeExpiry = escapeHtml(expiryDateStr);
+
+  const innerHtml = `
+    <p style="margin:0 0 14px 0;font-size:14px;color:#334155;line-height:1.6;">
+      Congratulations <strong style="color:#0f172a;">${safeName}</strong>! Your UPI payment of <strong>₹${escapeHtml(amount)}</strong> (UTR: <code>${safeUtr}</code>) has been verified and approved.
+    </p>
+    <div style="background-color:#ecfdf5;border:1px solid #a7f3d0;border-radius:14px;padding:16px;margin:16px 0;">
+      <div style="font-size:12px;font-weight:800;color:#065f46;margin-bottom:6px;">
+        ✅ ${safePlan} ACTIVATED UNTIL ${safeExpiry}
+      </div>
+      <p style="margin:0;font-size:12px;color:#047857;">
+        GSTR-1 JSON, GSTR-3B Summary &amp; Colored Executive Excel exports are now unlocked in your Seller Dashboard.
+      </p>
+    </div>
+    <div style="text-align:center;margin-top:20px;">
+      <a href="${LIVE_SITE_URL}/#/dashboard" style="display:inline-block;background-color:#059669;color:#ffffff;font-size:13px;font-weight:800;text-decoration:none;padding:13px 26px;border-radius:12px;">
+        Open Unlocked Dashboard &rarr;
+      </a>
+    </div>
+  `;
+
+  return wrapEmailLayout({
+    accentHeaderBg: 'linear-gradient(135deg,#065f46 0%,#059669 100%)',
+    badgeText: '✅ PAYMENT APPROVED',
+    badgeBg: '#dcfce7',
+    badgeColor: '#065f46',
+    headline: `${safePlan} is Now Active!`,
+    subheadline: 'Thank you for upgrading your SellGst-Pro workspace.',
+    innerHtml,
+  });
+}
+
 export function buildPlanLockNoticeTemplate({ name, email, planName, lockedAtStr }) {
   const safeName = escapeHtml(name || 'Seller');
   const safeEmail = escapeHtml(email);
-  const safePlan = escapeHtml(planName || '30-Day Seller Plan');
+  const safePlan = escapeHtml(planName || 'Seller Plan');
   const safeDate = escapeHtml(lockedAtStr || new Date().toLocaleDateString('en-IN'));
 
   const innerHtml = `
     <p style="margin:0 0 14px 0;font-size:14px;color:#334155;line-height:1.6;">
-      Hi <strong style="color:#0f172a;">${safeName}</strong>, your 30-day cycle for <strong>${safePlan}</strong> (${safeEmail}) ended on <strong>${safeDate}</strong>.
+      Hi <strong style="color:#0f172a;">${safeName}</strong>, your cycle for <strong>${safePlan}</strong> (${safeEmail}) ended on <strong>${safeDate}</strong>.
     </p>
 
     <div style="background-color:#fef2f2;border:1px solid #fecaca;border-radius:14px;padding:16px;margin:16px 0;">
       <div style="font-size:12px;font-weight:800;color:#b91c1c;margin-bottom:6px;">
-        🔒 AUTOMATIC 30-DAY LOCK ACTIVATED (ZERO AUTO-DEBIT)
+        🔒 AUTOMATIC PLAN LOCK ACTIVATED (ZERO AUTO-DEBIT)
       </div>
       <p style="margin:0;font-size:12px;color:#7f1d1d;line-height:1.5;">
-        To protect you from surprise auto-renewals, paid GSTR-1 JSON and Executive Excel exports have been locked automatically. All 32 browser-RAM shipping label &amp; PDF tools remain free to use.
+        Paid GSTR-1/3B JSON and Executive Excel exports have been locked automatically. All 32 browser-RAM shipping label &amp; PDF tools remain free to use.
       </p>
     </div>
 
     <div style="text-align:center;margin-top:22px;">
-      <a href="https://sellgst-pro.pages.dev/pricing" style="display:inline-block;background-color:#7c3aed;color:#ffffff;font-size:13px;font-weight:800;text-decoration:none;padding:13px 26px;border-radius:12px;">
-        Renew 30-Day Plan &amp; Unlock &rarr;
+      <a href="${LIVE_SITE_URL}/#/pricing" style="display:inline-block;background-color:#7c3aed;color:#ffffff;font-size:13px;font-weight:800;text-decoration:none;padding:13px 26px;border-radius:12px;">
+        Renew Plan &amp; Unlock &rarr;
       </a>
     </div>
   `;
 
   return wrapEmailLayout({
     accentHeaderBg: 'linear-gradient(135deg,#991b1b 0%,#dc2626 100%)',
-    badgeText: '🔒 30-DAY CYCLE COMPLETED',
+    badgeText: '🔒 SUBSCRIPTION CYCLE COMPLETED',
     badgeBg: '#fee2e2',
     badgeColor: '#991b1b',
-    headline: 'Your Plan Has Auto-Locked at Day 30',
-    subheadline: 'Zero auto-debit — renew anytime in 1 click to unlock exports.',
+    headline: 'Your Plan Has Auto-Locked',
+    subheadline: 'Zero auto-debit — renew anytime to unlock exports.',
     innerHtml,
   });
 }
