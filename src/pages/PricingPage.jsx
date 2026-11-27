@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import QRCode from 'qrcode';
 import {
   CheckCircle2,
   Lock,
@@ -8,19 +9,39 @@ import {
   ArrowRight,
   Clock,
   Check,
+  X,
+  Copy,
+  AlertTriangle,
+  QrCode,
 } from 'lucide-react';
 import {
   DEFAULT_PRICING_PLANS,
+  DEFAULT_SYSTEM_CONFIG,
   fetchLivePricing,
   upsertSellerProfile,
+  submitManualPaymentRequest,
   evaluatePlanLockStatus,
+  dispatchColorfulEmail,
 } from '../firebase/config';
+import { buildAdminLeadAlertTemplate } from '../utils/emailTemplates';
 
-export default function PricingPage({ currentUser, onOpenAuth, onUserUpdated }) {
+export default function PricingPage({ currentUser, systemConfig, onOpenAuth, onUserUpdated }) {
   const [plans, setPlans] = useState(DEFAULT_PRICING_PLANS);
   const [activatingId, setActivatingId] = useState('');
   const [statusBanner, setStatusBanner] = useState('');
+
+  // Manual UPI Payment Modal State
+  const [selectedPaidPlan, setSelectedPaidPlan] = useState(null);
+  const [upiQrDataUrl, setUpiQrDataUrl] = useState('');
+  const [utrInput, setUtrInput] = useState('');
+  const [upiCopied, setUpiCopied] = useState(false);
+  const [submittingPayment, setSubmittingPayment] = useState(false);
+  const [paymentModalError, setPaymentModalError] = useState('');
+
   const navigate = useNavigate();
+  const activeCfg = { ...DEFAULT_SYSTEM_CONFIG, ...(systemConfig || {}) };
+  const receiverUpi = activeCfg.upiId || '9661692365@naviaxis';
+  const receiverName = activeCfg.upiPayeeName || 'SellGst-Pro';
 
   useEffect(() => {
     fetchLivePricing().then((live) => {
@@ -30,57 +51,149 @@ export default function PricingPage({ currentUser, onOpenAuth, onUserUpdated }) 
     });
   }, []);
 
+  // Generate Dynamic UPI Intent QR Code whenever a paid plan modal opens
+  useEffect(() => {
+    if (!selectedPaidPlan) {
+      setUpiQrDataUrl('');
+      return;
+    }
+    const amount = Number(selectedPaidPlan.price) || 199;
+    const upiUri = `upi://pay?pa=${encodeURIComponent(receiverUpi)}&pn=${encodeURIComponent(
+      receiverName
+    )}&am=${amount}&cu=INR&tn=${encodeURIComponent(selectedPaidPlan.name)}`;
+
+    let active = true;
+    QRCode.toDataURL(upiUri, {
+      width: 240,
+      margin: 1,
+      color: { dark: '#0f172a', light: '#ffffff' },
+    })
+      .then((url) => {
+        if (active) setUpiQrDataUrl(url);
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [selectedPaidPlan, receiverUpi, receiverName]);
+
   const lockInfo = currentUser ? evaluatePlanLockStatus(currentUser) : null;
+
+  const handleCopyUpi = () => {
+    navigator.clipboard?.writeText(receiverUpi).catch(() => {});
+    setUpiCopied(true);
+    setTimeout(() => setUpiCopied(false), 2500);
+  };
 
   const handleSelectPlan = async (plan) => {
     setStatusBanner('');
+    setPaymentModalError('');
 
     if (!currentUser) {
       onOpenAuth(
         'signup',
-        `Verify your email via 6-digit OTP to activate the ${plan.name} (₹${plan.price}) 30-day plan.`
+        `Verify your email via 6-digit OTP to continue with ${plan.name} (₹${plan.price}).`
       );
       return;
     }
 
-    setActivatingId(plan.id);
-    try {
-      const now = Date.now();
-      const durationDays = Number(plan.durationDays) || 30;
-      const expiryMs = now + durationDays * 24 * 60 * 60 * 1000;
+    // Free Trial Plan activates cleanly without payment
+    if (Number(plan.price) === 0) {
+      setActivatingId(plan.id);
+      try {
+        const now = Date.now();
+        const expiryMs = now + 30 * 24 * 60 * 60 * 1000;
+        const updated = await upsertSellerProfile(currentUser.userId, {
+          planId: plan.id,
+          planName: plan.name,
+          planStartMs: now,
+          planExpiryMs: expiryMs,
+          planLocked: false,
+        });
+        if (onUserUpdated) onUserUpdated(updated);
+        setStatusBanner('Starter Free (30-Day Trial) is active in your Seller Dashboard.');
+      } finally {
+        setActivatingId('');
+      }
+      return;
+    }
 
-      const updated = await upsertSellerProfile(currentUser.userId, {
-        planId: plan.id,
-        planName: plan.name,
-        planStartMs: now,
-        planExpiryMs: expiryMs,
-        planLocked: false,
-        lockEmailSent: false,
+    // Paid Plans open Manual UPI QR & UTR Verification Modal
+    setUtrInput('');
+    setSelectedPaidPlan(plan);
+  };
+
+  const handleSubmitUtrForApproval = async (e) => {
+    e.preventDefault();
+    setPaymentModalError('');
+    if (!selectedPaidPlan || !currentUser) return;
+
+    setSubmittingPayment(true);
+    try {
+      const req = await submitManualPaymentRequest({
+        userId: currentUser.userId,
+        name: currentUser.name,
+        email: currentUser.email,
+        phone: currentUser.phone,
+        planId: selectedPaidPlan.id,
+        planName: selectedPaidPlan.name,
+        amount: selectedPaidPlan.price,
+        durationDays: selectedPaidPlan.durationDays || 30,
+        utrNumber: utrInput,
       });
 
-      if (onUserUpdated) onUserUpdated(updated);
+      const updatedProfile = {
+        ...currentUser,
+        paymentPending: true,
+        pendingPlanName: selectedPaidPlan.name,
+        pendingUtr: req.utrNumber,
+      };
+      if (onUserUpdated) onUserUpdated(updatedProfile);
+
+      // Alert Admin via Email about pending UPI payment
+      const adminEmail = activeCfg.adminAlertEmail || 'ritikraj3405328@gmail.com';
+      await dispatchColorfulEmail({
+        to: adminEmail,
+        subject: `💰 UPI Payment Pending (₹${selectedPaidPlan.price}): ${currentUser.name} • UTR ${req.utrNumber}`,
+        type: 'ADMIN_LEAD_ALERT',
+        htmlBody: buildAdminLeadAlertTemplate({
+          name: `${currentUser.name} [Plan: ${selectedPaidPlan.name} - ₹${selectedPaidPlan.price} | UTR: ${req.utrNumber}]`,
+          email: currentUser.email,
+          phone: currentUser.phone,
+          source: 'UPI Payment',
+          isVpn: false,
+          isBot: false,
+          registeredAt: new Date().toLocaleString('en-IN'),
+        }),
+        meta: { userId: currentUser.userId, utrNumber: req.utrNumber },
+      });
+
+      setSelectedPaidPlan(null);
       setStatusBanner(
-        `${plan.name} (₹${plan.price}) activated for ${durationDays} days! Your dashboard exports are now unlocked.`
+        `Payment UTR (${req.utrNumber}) submitted for ${selectedPaidPlan.name}! Admin will verify & unlock your dashboard shortly.`
       );
+    } catch (err) {
+      setPaymentModalError(err?.message || 'Please enter a valid UTR number.');
     } finally {
-      setActivatingId('');
+      setSubmittingPayment(false);
     }
   };
 
   return (
-    <div className="bg-white">
+    <div className="bg-white w-full">
       {/* Header */}
       <section className="hero-purple-glow border-b border-purple-100 py-12 sm:py-16">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
           <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-purple-100 text-purple-700 text-xs font-extrabold uppercase tracking-wider mb-3">
-            <Sparkles className="w-3.5 h-3.5" /> Transparent 30-Day Billing • Zero Auto-Debit
+            <Sparkles className="w-3.5 h-3.5" /> 30-Day &amp; 365-Day Plans • Zero Auto-Debit
           </div>
 
           <h1 className="font-display text-3xl sm:text-5xl font-extrabold text-slate-900">
             Simple, honest <span className="text-purple-600">seller pricing</span>
           </h1>
           <p className="text-sm sm:text-base text-slate-600 max-w-2xl mx-auto mt-3 leading-relaxed">
-            Every plan runs for a clean 30-day cycle and locks automatically on Day 30 so you are never charged unexpectedly. All 25+ browser RAM label &amp; PDF tools stay free forever.
+            Choose a 30-day cycle or save big with our <strong>₹8,000 Full-Year (365 Days)</strong> Enterprise plan. All 32+ browser RAM label &amp; PDF tools stay free forever.
           </p>
 
           {currentUser && (
@@ -88,7 +201,11 @@ export default function PricingPage({ currentUser, onOpenAuth, onUserUpdated }) 
               <span className="text-slate-600">Current Plan:</span>
               <strong className="text-purple-700">{currentUser.planName || 'Starter Free'}</strong>
               <span className="text-slate-300">•</span>
-              {lockInfo?.isLocked ? (
+              {currentUser.paymentPending ? (
+                <span className="text-amber-700 font-extrabold">
+                  ⏳ Approval Pending (UTR: {currentUser.pendingUtr})
+                </span>
+              ) : lockInfo?.isLocked ? (
                 <span className="text-red-600 font-extrabold inline-flex items-center gap-1">
                   <Lock className="w-3.5 h-3.5" /> Locked (Renew below)
                 </span>
@@ -120,34 +237,46 @@ export default function PricingPage({ currentUser, onOpenAuth, onUserUpdated }) 
         </div>
       )}
 
-      {/* 4-Tier Pricing Grid */}
+      {/* 5-Tier Pricing Cards Grid */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-5">
           {plans.map((plan) => {
             const isCurrentActive =
               currentUser &&
               currentUser.planId === plan.id &&
               lockInfo &&
               !lockInfo.isLocked;
+            const isAnnual = plan.id === 'enterprise_annual' || Number(plan.durationDays) >= 365;
 
             return (
               <div
                 key={plan.id}
-                className={`rounded-3xl p-6 flex flex-col justify-between transition ${
+                className={`rounded-3xl p-5 flex flex-col justify-between transition ${
                   plan.popular
                     ? 'bg-white border-2 border-purple-600 shadow-saas-lg relative'
+                    : isAnnual
+                    ? 'bg-white border-2 border-amber-400 shadow-saas-lg relative'
                     : 'bg-white border border-slate-200 shadow-saas'
                 }`}
               >
                 {plan.popular && (
-                  <span className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-3.5 py-1 rounded-full bg-purple-600 text-white text-[10px] font-extrabold uppercase tracking-wider shadow-sm">
+                  <span className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full bg-purple-600 text-white text-[10px] font-extrabold uppercase tracking-wider shadow-sm whitespace-nowrap">
                     Most Popular
+                  </span>
+                )}
+                {isAnnual && !plan.popular && (
+                  <span className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-extrabold uppercase tracking-wider shadow-sm whitespace-nowrap">
+                    Full Year • 365 Days
                   </span>
                 )}
 
                 <div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-purple-600">
+                  <div className="flex items-center justify-between gap-1">
+                    <span
+                      className={`text-[10px] font-extrabold uppercase tracking-wider ${
+                        isAnnual ? 'text-amber-700' : 'text-purple-600'
+                      }`}
+                    >
                       {plan.badge}
                     </span>
                     {isCurrentActive && (
@@ -157,26 +286,26 @@ export default function PricingPage({ currentUser, onOpenAuth, onUserUpdated }) 
                     )}
                   </div>
 
-                  <h2 className="font-display text-xl font-extrabold text-slate-900 mt-1.5">
+                  <h2 className="font-display text-lg font-extrabold text-slate-900 mt-1.5">
                     {plan.name}
                   </h2>
 
-                  <div className="mt-3 flex items-baseline gap-1">
-                    <span className="font-display text-4xl font-extrabold text-slate-900">
-                      ₹{plan.price}
+                  <div className="mt-2.5 flex items-baseline gap-1 flex-wrap">
+                    <span className="font-display text-3xl font-extrabold text-slate-900">
+                      ₹{Number(plan.price).toLocaleString('en-IN')}
                     </span>
-                    <span className="text-xs text-slate-500 font-semibold">
+                    <span className="text-[11px] text-slate-500 font-semibold">
                       {plan.periodLabel || `/ ${plan.durationDays || 30} days`}
                     </span>
                   </div>
 
-                  <p className="text-xs text-slate-600 mt-2.5 leading-relaxed">
+                  <p className="text-xs text-slate-600 mt-2 leading-relaxed">
                     {plan.description}
                   </p>
 
-                  <ul className="mt-6 space-y-3 text-xs text-slate-700 border-t border-slate-100 pt-5">
+                  <ul className="mt-5 space-y-2.5 text-xs text-slate-700 border-t border-slate-100 pt-4">
                     {(plan.features || []).map((feat) => (
-                      <li key={feat} className="flex items-start gap-2.5">
+                      <li key={feat} className="flex items-start gap-2">
                         <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                         <span>{feat}</span>
                       </li>
@@ -188,9 +317,11 @@ export default function PricingPage({ currentUser, onOpenAuth, onUserUpdated }) 
                   type="button"
                   disabled={activatingId === plan.id}
                   onClick={() => handleSelectPlan(plan)}
-                  className={`mt-7 w-full py-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition disabled:opacity-60 ${
+                  className={`mt-6 w-full py-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition disabled:opacity-60 ${
                     plan.popular
                       ? 'bg-purple-600 hover:bg-purple-700 text-white shadow-md shadow-purple-200'
+                      : isAnnual
+                      ? 'bg-slate-950 hover:bg-purple-700 text-white shadow-md'
                       : 'bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200'
                   }`}
                 >
@@ -198,11 +329,11 @@ export default function PricingPage({ currentUser, onOpenAuth, onUserUpdated }) 
                     'Activating...'
                   ) : isCurrentActive ? (
                     <>
-                      <Check className="w-4 h-4" /> Extend 30-Day Cycle
+                      <Check className="w-4 h-4" /> Extend Cycle
                     </>
                   ) : (
                     <>
-                      {plan.ctaText || 'Activate Plan'} <ArrowRight className="w-3.5 h-3.5" />
+                      {plan.ctaText || 'Select Plan'} <ArrowRight className="w-3.5 h-3.5" />
                     </>
                   )}
                 </button>
@@ -211,18 +342,126 @@ export default function PricingPage({ currentUser, onOpenAuth, onUserUpdated }) 
           })}
         </div>
 
-        {/* 30-Day Auto-Lock & Privacy Guarantee Box */}
-        <div className="mt-12 saas-card p-6 sm:p-8 border-purple-200 bg-purple-50/40 grid grid-cols-1 md:grid-cols-3 gap-6">
+        {/* ================================================================= */}
+        {/* COMPLETE 5-PLAN FEATURE COMPARISON CHART (MOBILE + DESKTOP)       */}
+        {/* ================================================================= */}
+        <div className="mt-14 saas-card p-5 sm:p-7 border-purple-200">
+          <div className="mb-5">
+            <span className="text-[11px] font-extrabold uppercase tracking-wider text-purple-600">
+              SIDE-BY-SIDE PLAN COMPARISON CHART
+            </span>
+            <h2 className="font-display text-xl sm:text-2xl font-extrabold text-slate-900 mt-1">
+              Compare All 5 Plans (30-Day vs 365-Day Enterprise)
+            </h2>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs min-w-[760px]">
+              <thead>
+                <tr className="border-b-2 border-purple-100 text-slate-900">
+                  <th className="py-3 pr-4 font-extrabold text-slate-500 uppercase text-[11px]">
+                    Feature / Limit
+                  </th>
+                  {plans.map((p) => (
+                    <th key={p.id} className="py-3 px-3 text-center">
+                      <div className="font-extrabold text-slate-900">{p.name}</div>
+                      <div className="text-purple-700 font-extrabold mt-0.5">
+                        ₹{Number(p.price).toLocaleString('en-IN')} / {p.durationDays || 30}d
+                      </div>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                <tr>
+                  <td className="py-3 pr-4 font-bold text-slate-800">Validity Duration</td>
+                  {plans.map((p) => (
+                    <td key={p.id} className="py-3 px-3 text-center font-extrabold text-slate-900">
+                      {p.durationDays || 30} Days
+                    </td>
+                  ))}
+                </tr>
+                <tr>
+                  <td className="py-3 pr-4 font-bold text-slate-800">Monthly Order Limit</td>
+                  {plans.map((p) => (
+                    <td key={p.id} className="py-3 px-3 text-center text-slate-700 font-semibold">
+                      {p.orderLimitLabel || (p.price >= 999 ? 'Unlimited' : 'Up to 2,500')}
+                    </td>
+                  ))}
+                </tr>
+                <tr>
+                  <td className="py-3 pr-4 font-bold text-slate-800">Marketplaces Supported</td>
+                  {plans.map((p) => (
+                    <td key={p.id} className="py-3 px-3 text-center text-slate-700 font-semibold">
+                      {p.marketplacesLabel || 'All 8 Portals'}
+                    </td>
+                  ))}
+                </tr>
+                <tr>
+                  <td className="py-3 pr-4 font-bold text-slate-800">GSTR-1 + GSTR-3B JSON</td>
+                  {plans.map((p) => (
+                    <td key={p.id} className="py-3 px-3 text-center">
+                      {p.price === 0 ? (
+                        <span className="text-slate-400 font-semibold">Simulation Only</span>
+                      ) : (
+                        <span className="text-emerald-700 font-extrabold">✓ Portal Ready</span>
+                      )}
+                    </td>
+                  ))}
+                </tr>
+                <tr>
+                  <td className="py-3 pr-4 font-bold text-slate-800">Negative B2CS Protection</td>
+                  {plans.map((p) => (
+                    <td key={p.id} className="py-3 px-3 text-center text-emerald-700 font-extrabold">
+                      ✓ Included
+                    </td>
+                  ))}
+                </tr>
+                <tr>
+                  <td className="py-3 pr-4 font-bold text-slate-800">2-Tab Colored Excel (.XLSX)</td>
+                  {plans.map((p) => (
+                    <td key={p.id} className="py-3 px-3 text-center">
+                      {p.price === 0 ? (
+                        <span className="text-slate-400 font-semibold">Sample Only</span>
+                      ) : (
+                        <span className="text-emerald-700 font-extrabold">✓ Unlimited</span>
+                      )}
+                    </td>
+                  ))}
+                </tr>
+                <tr>
+                  <td className="py-3 pr-4 font-bold text-slate-800">32+ Label, QR &amp; PDF Tools</td>
+                  {plans.map((p) => (
+                    <td key={p.id} className="py-3 px-3 text-center text-emerald-700 font-extrabold">
+                      ✓ 100% Free
+                    </td>
+                  ))}
+                </tr>
+                <tr>
+                  <td className="py-3 pr-4 font-bold text-slate-800">Support Priority</td>
+                  {plans.map((p) => (
+                    <td key={p.id} className="py-3 px-3 text-center font-bold text-purple-700">
+                      {p.supportTier || (p.price >= 8000 ? 'VIP Call + WA' : 'WhatsApp')}
+                    </td>
+                  ))}
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Bottom Guarantee Strip */}
+        <div className="mt-10 saas-card p-6 sm:p-8 border-purple-200 bg-purple-50/40 grid grid-cols-1 md:grid-cols-3 gap-6">
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center shrink-0">
               <Lock className="w-5 h-5" />
             </div>
             <div>
               <h3 className="text-sm font-extrabold text-slate-900">
-                Automatic 30-Day Lock Protection
+                Automatic Expiry Lock Protection
               </h3>
               <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                On Day 30, paid reconciliation &amp; JSON exports lock automatically with an email reminder. Zero auto-debit mandates.
+                At the end of 30 or 365 days, paid exports lock automatically with an email alert. Zero auto-debit mandates.
               </p>
             </div>
           </div>
@@ -233,10 +472,10 @@ export default function PricingPage({ currentUser, onOpenAuth, onUserUpdated }) 
             </div>
             <div>
               <h3 className="text-sm font-extrabold text-slate-900">
-                25+ Studio Tools Always Free
+                Admin-Verified UPI Activation
               </h3>
               <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                4x6 Thermal Cropper, Thank You QR Studio, Bulk Label Sorter &amp; 9-in-1 PDF Toolkit run in browser RAM at ₹0 forever.
+                Pay via any UPI app (GPay, PhonePe, Paytm, Navi) and submit your 12-digit UTR number for fast verification.
               </p>
             </div>
           </div>
@@ -247,15 +486,117 @@ export default function PricingPage({ currentUser, onOpenAuth, onUserUpdated }) 
             </div>
             <div>
               <h3 className="text-sm font-extrabold text-slate-900">
-                Instant 1-Click Plan Switching
+                Save ₹3,988/yr on Enterprise Annual
               </h3>
               <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                Upgrade from Starter Free to Growth, Scale Pro, or Brand Max anytime as your monthly order volume grows.
+                Get full 365 days of unlimited Brand Max features for ₹8,000/year instead of ₹11,988/year.
               </p>
             </div>
           </div>
         </div>
       </section>
+
+      {/* =================================================================== */}
+      {/* MANUAL UPI QR & UTR VERIFICATION MODAL (DARK-MODE QR ISOLATED)      */}
+      {/* =================================================================== */}
+      {selectedPaidPlan && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/65 backdrop-blur-sm animate-fade-up">
+          <div className="relative w-full max-w-md bg-white rounded-3xl border border-purple-200 shadow-2xl overflow-hidden max-h-[92vh] overflow-y-auto">
+            <div className="purple-band-gradient px-6 py-5 text-white">
+              <button
+                type="button"
+                onClick={() => setSelectedPaidPlan(null)}
+                aria-label="Close payment modal"
+                className="absolute top-4 right-4 p-2 rounded-full bg-white/15 hover:bg-white/25 text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+              <div className="text-[11px] font-extrabold uppercase tracking-wider text-purple-200">
+                INSTANT UPI PAYMENT • MANUAL ADMIN APPROVAL
+              </div>
+              <h3 className="text-lg font-extrabold mt-0.5">
+                {selectedPaidPlan.name} — ₹{Number(selectedPaidPlan.price).toLocaleString('en-IN')}
+              </h3>
+              <p className="text-xs text-purple-100">
+                Validity: {selectedPaidPlan.durationDays || 30} Days • Zero Auto-Debit
+              </p>
+            </div>
+
+            <form onSubmit={handleSubmitUtrForApproval} className="p-5 sm:p-6 space-y-4">
+              {paymentModalError && (
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>{paymentModalError}</span>
+                </div>
+              )}
+
+              {/* Pure White Isolated QR Container so phone camera scans even in Dark Mode */}
+              <div className="print-safe-white p-4 rounded-2xl border-2 border-purple-200 text-center space-y-2">
+                <div className="text-[11px] font-extrabold uppercase text-purple-700">
+                  Scan with GPay / PhonePe / Paytm / Navi
+                </div>
+
+                <div className="print-safe-white inline-block p-2.5 rounded-xl border border-slate-200">
+                  {upiQrDataUrl ? (
+                    <img
+                      src={upiQrDataUrl}
+                      alt="UPI Payment QR"
+                      className="w-40 h-40 object-contain mx-auto"
+                    />
+                  ) : (
+                    <div className="w-40 h-40 flex items-center justify-center">
+                      <QrCode className="w-10 h-10 text-purple-600" />
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-center gap-2 pt-1">
+                  <code className="px-3 py-1 rounded-lg bg-slate-100 print-safe-text text-xs font-extrabold text-slate-900">
+                    {receiverUpi}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={handleCopyUpi}
+                    className="px-2.5 py-1 rounded-lg bg-purple-600 text-white text-[11px] font-bold inline-flex items-center gap-1"
+                  >
+                    <Copy className="w-3 h-3" />
+                    {upiCopied ? 'Copied!' : 'Copy UPI'}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-extrabold text-slate-700 mb-1">
+                  Enter 12-Digit UPI UTR / Reference Number *
+                </label>
+                <input
+                  type="text"
+                  required
+                  minLength={6}
+                  maxLength={32}
+                  value={utrInput}
+                  onChange={(e) => setUtrInput(e.target.value.toUpperCase())}
+                  placeholder="e.g. 633189402154"
+                  className="w-full px-3.5 py-2.5 rounded-xl border-2 border-purple-300 focus:border-purple-600 font-mono text-sm font-extrabold uppercase outline-none"
+                />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  After payment, copy the 12-digit UTR from your UPI receipt and submit below. Admin approves within minutes.
+                </p>
+              </div>
+
+              <button
+                type="submit"
+                disabled={submittingPayment}
+                className="w-full py-3.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs sm:text-sm font-extrabold shadow-lg transition disabled:opacity-60"
+              >
+                {submittingPayment
+                  ? 'Submitting UTR for Verification...'
+                  : `Submit UTR & Request Activation (₹${Number(selectedPaidPlan.price).toLocaleString('en-IN')})`}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
