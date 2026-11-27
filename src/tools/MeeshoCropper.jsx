@@ -23,7 +23,7 @@ export default function MeeshoCropper() {
   const [includeInvoice, setIncludeInvoice] = useState(false);
   const [sortBy, setSortBy] = useState('courier_sku');
   const [footerNote, setFooterNote] = useState('Thank you for shopping with us!');
-  const [qrLink, setQrLink] = useState('https://sellgst-pro.pages.dev');
+  const [qrLink, setQrLink] = useState('https://ritikraj3405328-web.github.io/SELLGST-PRO/');
 
   const [processing, setProcessing] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
@@ -94,8 +94,7 @@ export default function MeeshoCropper() {
   };
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-      {/* Header */}
+    <div className="max-w-5xl mx-auto px-3 sm:px-6 lg:px-8 py-8 w-full">
       <div className="mb-6">
         <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-pink-100 text-pink-700 text-[11px] font-extrabold uppercase tracking-wider mb-2">
           100% FREE FOREVER • MEESHO .PDF &amp; .ZIP SUPPORT
@@ -136,9 +135,7 @@ export default function MeeshoCropper() {
         </div>
       )}
 
-      {/* Marked-Box Studio Container */}
-      <div className="studio-workspace p-5 sm:p-7 space-y-5">
-        {/* Dropzone */}
+      <div className="studio-workspace p-4 sm:p-7 space-y-5">
         <div
           onClick={() => fileInputRef.current?.click()}
           className="upload-dropzone rounded-2xl p-8 text-center cursor-pointer"
@@ -162,7 +159,6 @@ export default function MeeshoCropper() {
           </p>
         </div>
 
-        {/* Options Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-[11px] font-bold text-slate-700 mb-1">
@@ -229,7 +225,7 @@ export default function MeeshoCropper() {
               type="url"
               value={qrLink}
               onChange={(e) => setQrLink(e.target.value)}
-              placeholder="https://sellgst-pro.pages.dev"
+              placeholder="https://ritikraj3405328-web.github.io/SELLGST-PRO/"
               className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-800 outline-none focus:border-purple-500"
             />
           </div>
