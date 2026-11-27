@@ -24,9 +24,13 @@ import FinanceGstSuite from './tools/FinanceGstSuite';
 import ImageSkuStudio from './tools/ImageSkuStudio';
 import Gstr1FilingStudio from './tools/Gstr1FilingStudio';
 
-import { getSellerProfile } from './firebase/config';
+import {
+  getSellerProfile,
+  fetchLiveSystemConfig,
+  DEFAULT_SYSTEM_CONFIG,
+} from './firebase/config';
 
-const ACTIVE_USER_SESSION_KEY = 'sellgst_pro_active_seller_v1';
+const ACTIVE_USER_SESSION_KEY = 'sellgst_pro_active_seller_v2';
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -39,6 +43,8 @@ function ScrollToTop() {
 export default function App() {
   const location = useLocation();
   const isAdminRoute = location.pathname.startsWith('/admin');
+
+  const [systemConfig, setSystemConfig] = useState(DEFAULT_SYSTEM_CONFIG);
 
   const [currentUser, setCurrentUser] = useState(() => {
     try {
@@ -55,7 +61,20 @@ export default function App() {
     gateReason: '',
   });
 
-  // Sync latest profile & 30-day lock state from Firestore/storage on app load
+  // Load live Admin-configured WhatsApp number, Alert Email & UPI ID
+  useEffect(() => {
+    let active = true;
+    fetchLiveSystemConfig()
+      .then((cfg) => {
+        if (active && cfg) setSystemConfig(cfg);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Sync latest seller profile & plan expiry/approval state from Firestore
   useEffect(() => {
     if (!currentUser?.userId) return;
     getSellerProfile(currentUser.userId)
@@ -96,21 +115,25 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-white text-slate-900">
+    <div className="min-h-screen flex flex-col bg-white text-slate-900 overflow-x-hidden">
       <ScrollToTop />
 
       {!isAdminRoute && (
         <Navbar
           currentUser={currentUser}
+          systemConfig={systemConfig}
           onOpenAuth={handleOpenAuth}
           onLogout={handleLogout}
         />
       )}
 
-      <main className="flex-1">
+      <main className="flex-1 w-full">
         <Routes>
           {/* Core Public & Seller Pages */}
-          <Route path="/" element={<HomePage onOpenAuth={handleOpenAuth} />} />
+          <Route
+            path="/"
+            element={<HomePage onOpenAuth={handleOpenAuth} systemConfig={systemConfig} />}
+          />
           <Route
             path="/login"
             element={
@@ -144,6 +167,7 @@ export default function App() {
             element={
               <PricingPage
                 currentUser={currentUser}
+                systemConfig={systemConfig}
                 onOpenAuth={handleOpenAuth}
                 onUserUpdated={handleUserUpdated}
               />
@@ -154,13 +178,14 @@ export default function App() {
             element={
               <DashboardPage
                 currentUser={currentUser}
+                systemConfig={systemConfig}
                 onOpenAuth={handleOpenAuth}
                 onUserUpdated={handleUserUpdated}
               />
             }
           />
 
-          {/* All 32 Free Seller Studio Tools */}
+          {/* Free Seller Studio Tools */}
           <Route path="/tools/thermal-qr-studio" element={<ThermalQrStudio />} />
           <Route path="/tools/bulk-label-sorter" element={<BulkLabelSorter />} />
           <Route path="/tools/meesho-cropper" element={<MeeshoCropper />} />
@@ -175,15 +200,26 @@ export default function App() {
             element={<Gstr1FilingStudio currentUser={currentUser} onOpenAuth={handleOpenAuth} />}
           />
 
-          {/* 3-Layer Protected Admin Portal */}
-          <Route path="/admin" element={<AdminPortal />} />
+          {/* 4-Layer Protected Admin Console */}
+          <Route
+            path="/admin"
+            element={
+              <AdminPortal
+                systemConfig={systemConfig}
+                onSystemConfigUpdated={setSystemConfig}
+              />
+            }
+          />
 
           {/* Fallback Route */}
-          <Route path="*" element={<HomePage onOpenAuth={handleOpenAuth} />} />
+          <Route
+            path="*"
+            element={<HomePage onOpenAuth={handleOpenAuth} systemConfig={systemConfig} />}
+          />
         </Routes>
       </main>
 
-      {!isAdminRoute && <Footer />}
+      {!isAdminRoute && <Footer systemConfig={systemConfig} />}
       {!isAdminRoute && <DpdpConsentBanner />}
 
       <UserAuthModal
