@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import {
   LayoutDashboard,
@@ -12,8 +12,6 @@ import {
   CheckCircle2,
   AlertTriangle,
   Clock,
-  Sparkles,
-  TrendingUp,
   BarChart3,
   Layers,
   Calculator,
@@ -22,25 +20,28 @@ import {
 } from 'lucide-react';
 import {
   evaluatePlanLockStatus,
+  getSellerProfile,
   upsertSellerProfile,
   dispatchColorfulEmail,
   fetchLivePricing,
   DEFAULT_PRICING_PLANS,
 } from '../firebase/config';
 import { buildPlanLockNoticeTemplate } from '../utils/emailTemplates';
-import { MARKETPLACE_ANALYTICS } from '../data/mockAnalytics';
+import { MARKETPLACE_ANALYTICS, MARKETPLACES_LIST } from '../data/mockAnalytics';
 import { exportExecutiveExcelReport } from '../utils/excelExport';
 
 export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }) {
   const fileInputRef = useRef(null);
-  const [activeSection, setActiveSection] = useState('overview'); // 'overview' | 'reconcile' | 'billing'
-  const [marketplaceFilter, setMarketplaceFilter] = useState('Meesho');
+  const navigate = useNavigate();
+
+  const [activeSection, setActiveSection] = useState('overview');
+  const [marketplaceFilter, setMarketplaceFilter] = useState('all');
   const [customAnalytics, setCustomAnalytics] = useState(null);
   const [uploadError, setUploadError] = useState('');
   const [uploadSuccess, setUploadSuccess] = useState('');
   const [exporting, setExporting] = useState(false);
+  const [refreshingProfile, setRefreshingProfile] = useState(false);
   const [plans, setPlans] = useState(DEFAULT_PRICING_PLANS);
-  const [renewingPlanId, setRenewingPlanId] = useState('');
 
   useEffect(() => {
     fetchLivePricing().then((live) => {
@@ -50,7 +51,7 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
 
   const lockStatus = currentUser ? evaluatePlanLockStatus(currentUser) : { isLocked: true, daysLeft: 0 };
 
-  // Automatically dispatch 30-day lock notification email once when expiry triggers
+  // Automatically dispatch lock notification email once when expiry triggers
   useEffect(() => {
     if (!currentUser || !lockStatus.isLocked || currentUser.lockEmailSent) return;
 
@@ -61,7 +62,7 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
       );
       await dispatchColorfulEmail({
         to: currentUser.email,
-        subject: `🔒 Your SellGst-Pro 30-Day Plan Cycle Has Ended`,
+        subject: `🔒 Your SellGst-Pro Plan Cycle Has Ended`,
         type: 'PLAN_LOCK_NOTICE',
         htmlBody: buildPlanLockNoticeTemplate({
           name: currentUser.name,
@@ -82,7 +83,19 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
     triggerLockNotice();
   }, [currentUser, lockStatus.isLocked, onUserUpdated]);
 
-  // If user is not logged in, render strict Auth Gate
+  const handleRefreshApprovalStatus = async () => {
+    if (!currentUser?.userId) return;
+    setRefreshingProfile(true);
+    try {
+      const fresh = await getSellerProfile(currentUser.userId);
+      if (fresh && onUserUpdated) {
+        onUserUpdated(fresh);
+      }
+    } finally {
+      setRefreshingProfile(false);
+    }
+  };
+
   if (!currentUser) {
     return (
       <div className="max-w-2xl mx-auto px-4 py-16 text-center">
@@ -94,7 +107,7 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
             Seller Workspace Login Required
           </h1>
           <p className="text-sm text-slate-600 leading-relaxed">
-            Sign in or verify your mobile &amp; email with a 6-digit OTP to access your private reconciliation workspace, 30-day plan tracker, and colored Executive Excel exports.
+            Sign in or verify your mobile &amp; email with a 6-digit OTP to access your private reconciliation workspace, GSTR-1 &amp; GSTR-3B studio, and colored Executive Excel exports.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
             <button
@@ -117,7 +130,8 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
     );
   }
 
-  const activeData = customAnalytics || MARKETPLACE_ANALYTICS.all;
+  const activeData =
+    customAnalytics || MARKETPLACE_ANALYTICS[marketplaceFilter] || MARKETPLACE_ANALYTICS.all;
   const k = activeData.kpis;
 
   const formatINR = (val) =>
@@ -143,8 +157,15 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
       let totalOrders = 0;
       let grossSales = 0;
       let netSettlement = 0;
+      let explicitCogs = 0;
+      let explicitAds = 0;
+      let hasExplicitCogs = false;
+      let hasExplicitAds = false;
       let returnsCount = 0;
       const skuMap = {};
+
+      const mpLabel =
+        MARKETPLACES_LIST.find((m) => m.id === marketplaceFilter)?.name || 'Marketplace';
 
       rows.forEach((row, idx) => {
         const keys = Object.keys(row);
@@ -165,6 +186,17 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
             ''
           )
         );
+        const cogsRaw = pick(['cogs', 'purchase', 'cost price', 'product cost']);
+        if (cogsRaw !== '') {
+          hasExplicitCogs = true;
+          explicitCogs += Math.abs(Number(String(cogsRaw).replace(/[^0-9.-]/g, '')) || 0);
+        }
+        const adsRaw = pick(['ads', 'ad spend', 'marketing', 'pla']);
+        if (adsRaw !== '') {
+          hasExplicitAds = true;
+          explicitAds += Math.abs(Number(String(adsRaw).replace(/[^0-9.-]/g, '')) || 0);
+        }
+
         const statusStr = String(pick(['status', 'type', 'event']) || '').toUpperCase();
         const isReturn = statusStr.includes('RETURN') || statusStr.includes('RTO') || settleVal < 0;
 
@@ -179,8 +211,8 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
         if (!skuMap[skuCode]) {
           skuMap[skuCode] = {
             sku: skuCode,
-            title: `${marketplaceFilter} Catalog (${skuCode})`,
-            marketplace: marketplaceFilter,
+            title: `${mpLabel} Catalog (${skuCode})`,
+            marketplace: mpLabel,
             unitsSold: 0,
             settlement: 0,
             cogs: 0,
@@ -199,8 +231,8 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
         return;
       }
 
-      const estimatedCogs = Math.round(grossSales * 0.42);
-      const estimatedAds = Math.round(grossSales * 0.06);
+      const estimatedCogs = hasExplicitCogs ? Math.round(explicitCogs) : Math.round(grossSales * 0.42);
+      const estimatedAds = hasExplicitAds ? Math.round(explicitAds) : Math.round(grossSales * 0.06);
       const grossProfit = Math.round(netSettlement - estimatedCogs);
       const netProfit = Math.round(grossProfit - estimatedAds);
       const returnRate = Number(((returnsCount / totalOrders) * 100).toFixed(1));
@@ -224,8 +256,8 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
 
       const computed = {
         ...MARKETPLACE_ANALYTICS.all,
-        key: marketplaceFilter.toLowerCase(),
-        label: `${marketplaceFilter} Uploaded Settlement Audit`,
+        key: marketplaceFilter,
+        label: `${mpLabel} Uploaded Settlement Audit`,
         period: `File: ${file.name} • Processed in Browser RAM`,
         kpis: {
           ...MARKETPLACE_ANALYTICS.all.kpis,
@@ -258,7 +290,7 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
 
   const handleDownloadExcel = async () => {
     if (lockStatus.isLocked) {
-      setActiveSection('billing');
+      navigate('/pricing');
       return;
     }
     setExporting(true);
@@ -269,40 +301,9 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
     }
   };
 
-  const handleUnlockOrRenewPlan = async (plan) => {
-    setRenewingPlanId(plan.id);
-    try {
-      const now = Date.now();
-      const durationDays = Number(plan.durationDays) || 30;
-      const updated = await upsertSellerProfile(currentUser.userId, {
-        planId: plan.id,
-        planName: plan.name,
-        planStartMs: now,
-        planExpiryMs: now + durationDays * 24 * 60 * 60 * 1000,
-        planLocked: false,
-        lockEmailSent: false,
-      });
-      if (onUserUpdated) onUserUpdated(updated);
-      setActiveSection('overview');
-    } finally {
-      setRenewingPlanId('');
-    }
-  };
-
-  // Simulate an expired 30-day cycle so the user can test the Auto-Lock feature anytime
-  const handleSimulateThirtyDayExpiry = async () => {
-    const expiredMs = Date.now() - 60 * 1000;
-    const updated = await upsertSellerProfile(currentUser.userId, {
-      planExpiryMs: expiredMs,
-      planLocked: true,
-      lockEmailSent: false,
-    });
-    if (onUserUpdated) onUserUpdated(updated);
-  };
-
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-      {/* Top Seller Welcome & 30-Day Cycle Status Bar */}
+    <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-8">
+      {/* Top Seller Welcome & Cycle Status Bar */}
       <div className="saas-card p-5 sm:p-6 border-purple-200 mb-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <div className="flex flex-wrap items-center gap-2">
@@ -326,7 +327,7 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
           {lockStatus.isLocked ? (
             <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-extrabold">
               <Lock className="w-4 h-4" />
-              <span>Plan Locked (30-Day Cycle Ended)</span>
+              <span>Plan Locked (Cycle Ended)</span>
             </div>
           ) : (
             <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-extrabold">
@@ -345,7 +346,7 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
           >
             {lockStatus.isLocked ? (
               <>
-                <Lock className="w-3.5 h-3.5 text-amber-300" /> Unlock Excel Export
+                <Lock className="w-3.5 h-3.5 text-amber-300" /> Upgrade to Export Excel
               </>
             ) : (
               <>
@@ -357,7 +358,33 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
         </div>
       </div>
 
-      {/* Automatic 30-Day Lock Alert Banner */}
+      {/* Pending Manual UPI Payment Approval Banner */}
+      {currentUser.paymentPending && (
+        <div className="mb-6 p-4 sm:p-5 rounded-2xl bg-amber-50 border-2 border-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-fade-up">
+          <div className="flex items-start gap-3">
+            <Clock className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <h2 className="text-sm font-extrabold text-amber-950">
+                Payment Verification Pending — {currentUser.pendingPlanName}
+              </h2>
+              <p className="text-xs text-amber-800 mt-0.5">
+                Submitted UTR: <code className="font-bold">{currentUser.pendingUtr}</code>. Once Admin approves your payment, your plan unlocks automatically.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={refreshingProfile}
+            onClick={handleRefreshApprovalStatus}
+            className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 transition"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${refreshingProfile ? 'animate-spin' : ''}`} />
+            {refreshingProfile ? 'Checking...' : 'Check Approval Status'}
+          </button>
+        </div>
+      )}
+
+      {/* Automatic Cycle Lock Alert Banner */}
       {lockStatus.isLocked && (
         <div className="mb-6 p-5 rounded-2xl bg-red-50 border-2 border-red-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-fade-up">
           <div className="flex items-start gap-3">
@@ -366,20 +393,19 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
             </div>
             <div>
               <h2 className="text-sm font-extrabold text-red-900">
-                Your 30-Day Subscription Cycle Has Automatically Locked 🔒
+                Your Subscription Cycle Has Automatically Locked 🔒
               </h2>
               <p className="text-xs text-red-700 mt-1 leading-relaxed">
-                A lock notification email has been sent to <strong>{currentUser.email}</strong>. Renew any 30-day plan below to unlock GSTR-1 JSON &amp; Executive Excel downloads immediately.
+                Select any 30-day or 365-day plan on the Pricing page and submit your UPI UTR number to unlock GSTR-1/3B JSON &amp; Executive Excel downloads.
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setActiveSection('billing')}
-            className="px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold shrink-0 transition"
+          <Link
+            to="/pricing"
+            className="px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold shrink-0 transition text-center"
           >
-            Unlock Now →
-          </button>
+            View Plans &amp; Unlock →
+          </Link>
         </div>
       )}
 
@@ -419,7 +445,7 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
           }`}
         >
           {lockStatus.isLocked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
-          30-Day Plan &amp; Lock Controls
+          Plans &amp; Cycle Status
         </button>
       </div>
 
@@ -433,13 +459,48 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
       {/* SECTION 1: PROFIT & SETTLEMENT OVERVIEW */}
       {activeSection === 'overview' && (
         <div className="space-y-6 animate-fade-up">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+          {/* Live Marketplace Filter Bar */}
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+            <button
+              type="button"
+              onClick={() => {
+                setCustomAnalytics(null);
+                setMarketplaceFilter('all');
+              }}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold shrink-0 transition ${
+                marketplaceFilter === 'all' && !customAnalytics
+                  ? 'bg-purple-600 text-white'
+                  : 'bg-slate-100 text-slate-700 hover:bg-purple-50'
+              }`}
+            >
+              All Marketplaces
+            </button>
+            {MARKETPLACES_LIST.map((mp) => (
+              <button
+                key={mp.id}
+                type="button"
+                onClick={() => {
+                  setCustomAnalytics(null);
+                  setMarketplaceFilter(mp.id);
+                }}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold shrink-0 transition ${
+                  marketplaceFilter === mp.id && !customAnalytics
+                    ? 'bg-purple-600 text-white'
+                    : 'bg-slate-100 text-slate-700 hover:bg-purple-50'
+                }`}
+              >
+                {mp.name}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
             <div className="saas-card p-4">
               <div className="text-[11px] font-bold uppercase text-slate-500">Total Orders</div>
               <div className="text-2xl font-extrabold text-slate-900 mt-1">
                 {k.totalOrders.toLocaleString('en-IN')}
               </div>
-              <div className="text-[11px] text-slate-500 mt-0.5">{activeData.label}</div>
+              <div className="text-[11px] text-slate-500 mt-0.5 truncate">{activeData.label}</div>
             </div>
 
             <div className="saas-card p-4">
@@ -479,7 +540,7 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
                 <FileCheck2 className="w-5 h-5" />
               </div>
               <div>
-                <div className="text-xs font-extrabold text-slate-900">4-Step GSTR-1 Studio</div>
+                <div className="text-xs font-extrabold text-slate-900">GSTR-1 &amp; GSTR-3B Studio</div>
                 <div className="text-[11px] text-slate-500">Generate Portal JSON</div>
               </div>
             </Link>
@@ -596,14 +657,15 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
             </div>
 
             <select
-              value={marketplaceFilter}
+              value={marketplaceFilter === 'all' ? 'meesho' : marketplaceFilter}
               onChange={(e) => setMarketplaceFilter(e.target.value)}
               className="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 bg-white outline-none focus:border-purple-500"
             >
-              <option value="Meesho">Meesho Settlement</option>
-              <option value="Amazon">Amazon.in MTR / Payment</option>
-              <option value="Flipkart">Flipkart Settlement</option>
-              <option value="Myntra">Myntra Settlement</option>
+              {MARKETPLACES_LIST.map((mp) => (
+                <option key={mp.id} value={mp.id}>
+                  {mp.name} Settlement
+                </option>
+              ))}
             </select>
           </div>
 
@@ -627,7 +689,7 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
             />
             <Upload className="w-10 h-10 text-purple-600 mx-auto mb-3" />
             <p className="text-sm font-extrabold text-slate-900">
-              Tap to Select {marketplaceFilter} Settlement File (.CSV or .XLSX)
+              Tap to Select Settlement File (.CSV or .XLSX)
             </p>
             <p className="text-xs text-slate-500 mt-1">
               Automatically calculates Net Settlement, COGS, Return Rate &amp; SKU Profitability in RAM.
@@ -636,13 +698,13 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
         </div>
       )}
 
-      {/* SECTION 3: 30-DAY PLAN & LOCK CONTROLS */}
+      {/* SECTION 3: PLANS & CYCLE STATUS (REDIRECTS TO UPI APPROVAL FLOW) */}
       {activeSection === 'billing' && (
         <div className="space-y-6 animate-fade-up">
           <div className="saas-card p-5 border-purple-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <h3 className="text-sm font-extrabold text-slate-900">
-                30-Day Automatic Lock Policy Status
+                Active Subscription &amp; Admin Verification Policy
               </h3>
               <p className="text-xs text-slate-600 mt-1">
                 Active Plan: <strong>{currentUser.planName || 'Starter Free'}</strong> • Status:{' '}
@@ -652,18 +714,17 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
               </p>
             </div>
 
-            {!lockStatus.isLocked && (
-              <button
-                type="button"
-                onClick={handleSimulateThirtyDayExpiry}
-                className="px-3.5 py-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-bold inline-flex items-center gap-1.5 transition"
-              >
-                <RefreshCw className="w-3.5 h-3.5" /> Test 30-Day Auto-Lock Trigger
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={handleRefreshApprovalStatus}
+              className="px-4 py-2 rounded-xl border border-purple-200 bg-purple-50 hover:bg-purple-100 text-purple-800 text-xs font-extrabold inline-flex items-center gap-1.5 transition"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshingProfile ? 'animate-spin' : ''}`} />
+              Sync Plan Status
+            </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
             {plans.map((plan) => (
               <div
                 key={plan.id}
@@ -674,33 +735,29 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
                 }`}
               >
                 <div>
-                  <div className="text-[11px] font-extrabold uppercase text-purple-600">
+                  <div className="text-[10px] font-extrabold uppercase text-purple-600">
                     {plan.badge}
                   </div>
-                  <h4 className="font-display text-lg font-extrabold text-slate-900 mt-1">
+                  <h4 className="font-display text-base font-extrabold text-slate-900 mt-1">
                     {plan.name}
                   </h4>
                   <div className="mt-2 flex items-baseline gap-1">
-                    <span className="font-display text-3xl font-extrabold text-slate-900">
-                      ₹{plan.price}
+                    <span className="font-display text-2xl font-extrabold text-slate-900">
+                      ₹{Number(plan.price).toLocaleString('en-IN')}
                     </span>
-                    <span className="text-xs text-slate-500">/ {plan.durationDays || 30} days</span>
+                    <span className="text-[11px] text-slate-500">
+                      / {plan.durationDays || 30}d
+                    </span>
                   </div>
                   <p className="text-xs text-slate-600 mt-2">{plan.description}</p>
                 </div>
 
-                <button
-                  type="button"
-                  disabled={renewingPlanId === plan.id}
-                  onClick={() => handleUnlockOrRenewPlan(plan)}
-                  className="mt-5 w-full py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-extrabold transition"
+                <Link
+                  to="/pricing"
+                  className="mt-5 w-full py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-extrabold transition text-center block"
                 >
-                  {renewingPlanId === plan.id
-                    ? 'Unlocking...'
-                    : lockStatus.isLocked
-                    ? `Unlock with ${plan.name}`
-                    : `Activate ${plan.name} (30d)`}
-                </button>
+                  {plan.price === 0 ? 'Starter Trial' : `Pay via UPI (₹${Number(plan.price).toLocaleString('en-IN')})`}
+                </Link>
               </div>
             ))}
           </div>
