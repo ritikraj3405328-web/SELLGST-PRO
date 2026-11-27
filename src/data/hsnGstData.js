@@ -54,6 +54,8 @@ export const COMMON_ECOM_HSN_CODES = [
   { hsn: '33051090', category: 'Beauty & Care', description: 'Hair Oils, Shampoos & Conditioners', gstRate: 18 },
   { hsn: '95030030', category: 'Toys & Baby', description: 'Educational Plastic Toys & Activity Kits', gstRate: 12 },
   { hsn: '96190010', category: 'Baby Care', description: 'Baby Diapers & Sanitary Hygiene Products', gstRate: 12 },
+  { hsn: '21069099', category: 'Quick Commerce & FMCG', description: 'Packaged Snacks, Health Mixes & Ready Foods', gstRate: 12 },
+  { hsn: '09024020', category: 'Quick Commerce & FMCG', description: 'Packaged Tea Leaves & Herbal Infusions', gstRate: 5 },
   { hsn: '49011010', category: 'Books & Stationery', description: 'Printed Books & Study Guides', gstRate: 0 },
   { hsn: '48201090', category: 'Books & Stationery', description: 'Notebooks, Planners & Diaries', gstRate: 12 },
   { hsn: '91021100', category: 'Accessories', description: 'Wrist Watches & Smart Fitness Bands', gstRate: 18 },
@@ -64,8 +66,11 @@ export const MARKETPLACE_FEE_PRESETS = {
   Meesho: { commissionPct: 0, fixedFee: 0, shippingFee: 68, tcsPct: 0.5 },
   Amazon: { commissionPct: 12, fixedFee: 29, shippingFee: 65, tcsPct: 0.5 },
   Flipkart: { commissionPct: 14, fixedFee: 26, shippingFee: 62, tcsPct: 0.5 },
-  Myntra: { commissionPct: 18, fixedFee: 20, shippingFee: 75, tcsPct: 0.5 },
   Blinkit: { commissionPct: 15, fixedFee: 15, shippingFee: 35, tcsPct: 0.5 },
+  Myntra: { commissionPct: 18, fixedFee: 20, shippingFee: 75, tcsPct: 0.5 },
+  Nykaa: { commissionPct: 16, fixedFee: 18, shippingFee: 60, tcsPct: 0.5 },
+  Snapdeal: { commissionPct: 10, fixedFee: 15, shippingFee: 58, tcsPct: 0.5 },
+  FirstCry: { commissionPct: 15, fixedFee: 20, shippingFee: 64, tcsPct: 0.5 },
 };
 
 /**
@@ -81,7 +86,7 @@ export function validateGstinFormat(rawGstin) {
   if (!gstinRegex.test(gstin)) {
     return {
       valid: false,
-      message: 'Invalid GSTIN format. Expected 15 characters (e.g., 27AABCU9603R1ZM).',
+      message: 'Invalid GSTIN format. Expected 15 characters (e.g., 10AABCU9603R1ZM).',
     };
   }
 
