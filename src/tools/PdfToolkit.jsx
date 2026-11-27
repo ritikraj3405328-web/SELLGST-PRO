@@ -135,18 +135,18 @@ const ALL_15_PDF_TOOLS = [
     id: 'images_to_pdf',
     label: 'Image to PDF',
     iconImg: './images/image-to-pdf.webp',
-    title: 'Convert Product / POD Photos (JPG / PNG) to PDF',
+    title: 'Convert Product / POD Photos (JPG / PNG / WebP) to PDF',
     subtitle: 'Bundle damaged-return unboxing photos or courier POD images into one A4 claim PDF.',
     cta: 'Convert Images & Download PDF',
     multiple: true,
-    accept: 'image/jpeg,image/png,.jpg,.jpeg,.png',
+    accept: 'image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp',
   },
   {
     id: 'pdf_to_jpg',
     label: 'PDF to JPG',
     iconImg: './images/pdf-to-jpg.webp',
-    title: 'Convert PDF Pages to High-Res JPG Images',
-    subtitle: 'Export PDF pages into crisp JPG images for WhatsApp sharing or listing uploads.',
+    title: 'Convert Actual PDF Pages to High-Res JPG Images',
+    subtitle: 'Render real PDF pages into crisp JPG images for WhatsApp sharing or listing uploads.',
     cta: 'Convert & Download JPG Images',
     multiple: false,
     accept: '.pdf',
@@ -155,7 +155,7 @@ const ALL_15_PDF_TOOLS = [
     id: 'pdf_to_png',
     label: 'PDF to PNG',
     iconImg: './images/pdf-to-png.webp',
-    title: 'Convert PDF Pages to Lossless PNG Images',
+    title: 'Convert Actual PDF Pages to Lossless PNG Images',
     subtitle: 'Render crisp lossless PNG page snapshots inside browser RAM with zero server upload.',
     cta: 'Convert & Download PNG Images',
     multiple: false,
@@ -173,7 +173,6 @@ export default function PdfToolkit() {
   );
   const [files, setFiles] = useState([]);
 
-  // Tool-Specific Parameter States
   const [pageRange, setPageRange] = useState('1, 2');
   const [rotateAngle, setRotateAngle] = useState(90);
   const [watermarkText, setWatermarkText] = useState('ORIGINAL FOR RECIPIENT');
@@ -263,8 +262,7 @@ export default function PdfToolkit() {
   };
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-      {/* Header with Real Category Icon */}
+    <div className="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 py-8 w-full">
       <div className="mb-6">
         <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-100 text-rose-700 text-[11px] font-extrabold uppercase tracking-wider mb-2">
           100% FREE FOREVER • NO SIGNUP NEEDED • BROWSER RAM
@@ -308,9 +306,7 @@ export default function PdfToolkit() {
         </div>
       )}
 
-      {/* Marked-Box 15-Tool Studio Workspace */}
-      <div className="studio-workspace p-5 sm:p-7 space-y-6">
-        {/* 15-Tool Grid with Exact .webp Icons */}
+      <div className="studio-workspace p-4 sm:p-7 space-y-6">
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
           {ALL_15_PDF_TOOLS.map((tool) => {
             const isSelected = tool.id === activeToolId;
@@ -339,7 +335,6 @@ export default function PdfToolkit() {
           })}
         </div>
 
-        {/* Active Tool Header + Clear Files */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100">
           <div className="flex items-center gap-3">
             <img
@@ -369,7 +364,6 @@ export default function PdfToolkit() {
           )}
         </div>
 
-        {/* Conditional Tool Parameter Inputs */}
         {(activeToolId === 'extract' || activeToolId === 'delete') && (
           <div className="p-3.5 rounded-xl bg-purple-50/60 border border-purple-200">
             <label className="block text-[11px] font-bold text-purple-900 mb-1">
@@ -496,7 +490,6 @@ export default function PdfToolkit() {
           </div>
         )}
 
-        {/* Dropzone */}
         <div
           onClick={() => fileInputRef.current?.click()}
           className="upload-dropzone rounded-2xl p-8 text-center cursor-pointer"
@@ -512,7 +505,7 @@ export default function PdfToolkit() {
           <Upload className="w-9 h-9 text-purple-600 mx-auto mb-2" />
           <div className="text-sm font-extrabold text-slate-900">
             {activeToolId === 'images_to_pdf'
-              ? 'Tap or Drop JPG / PNG Product Photos Here'
+              ? 'Tap or Drop JPG, PNG, or WebP Product Photos Here'
               : activeToolId === 'compare'
               ? 'Tap or Drop 2 PDF Files to Compare Side-by-Side'
               : activeTool.multiple
@@ -524,7 +517,6 @@ export default function PdfToolkit() {
           </p>
         </div>
 
-        {/* Queued File Chips */}
         {files.length > 0 && (
           <div className="flex flex-wrap gap-2">
             {files.map((f, idx) => (
@@ -547,7 +539,6 @@ export default function PdfToolkit() {
           </div>
         )}
 
-        {/* Primary Purple CTA */}
         <button
           type="button"
           disabled={processing}
