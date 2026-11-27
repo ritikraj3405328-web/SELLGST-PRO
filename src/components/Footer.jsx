@@ -1,21 +1,23 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { MessageCircle, ShieldCheck, ArrowUpRight, Lock } from 'lucide-react';
+import { MessageCircle, ShieldCheck, ArrowUpRight, Lock, Mail } from 'lucide-react';
 import { MARKETPLACES_LIST } from '../data/mockAnalytics';
+import { DEFAULT_SYSTEM_CONFIG } from '../firebase/config';
 
-export default function Footer() {
-  const whatsappNumber = import.meta.env.VITE_SUPPORT_WHATSAPP || '919800000000';
-  const supportEmail = import.meta.env.VITE_SUPPORT_EMAIL || 'support@sellgst-pro.in';
+export default function Footer({ systemConfig }) {
+  const activeCfg = { ...DEFAULT_SYSTEM_CONFIG, ...(systemConfig || {}) };
+  const whatsappNumber = String(activeCfg.supportWhatsapp || '919661692365').replace(/\D/g, '');
+  const supportEmail = activeCfg.supportEmail || 'ritikraj3405328@gmail.com';
   const whatsappHref = `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(
-    'Hi SellGst-Pro Team, I need help with seller reconciliation & tools.'
+    'Hi SellGst-Pro Team, I need help with seller reconciliation & GST filing.'
   )}`;
 
   return (
     <>
-      <footer className="bg-white border-t border-slate-200 mt-16">
+      <footer className="bg-white border-t border-slate-200 mt-16 w-full">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
-            {/* Column 1: Brand & WhatsApp Support */}
+            {/* Column 1: Brand & Live WhatsApp Support */}
             <div className="space-y-4">
               <Link to="/" className="inline-flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-purple-600 to-purple-800 text-white flex items-center justify-center font-display font-extrabold text-lg">
@@ -27,7 +29,7 @@ export default function Footer() {
               </Link>
 
               <p className="text-xs text-slate-600 leading-relaxed">
-                Automated marketplace payment reconciliation, 4-step GSTR-1 JSON filing, and 25+ browser-RAM shipping label &amp; PDF utilities built for Indian eCommerce sellers.
+                Automated marketplace payment reconciliation, GSTR-1 &amp; GSTR-3B filing studio, and 32+ browser-RAM shipping label &amp; PDF utilities built for Indian eCommerce sellers.
               </p>
 
               <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -38,19 +40,19 @@ export default function Footer() {
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition"
                 >
                   <MessageCircle className="w-4 h-4" />
-                  WhatsApp Support
+                  WhatsApp Support (+{whatsappNumber})
                 </a>
               </div>
 
               <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-purple-700 bg-purple-50 border border-purple-100 px-2.5 py-1 rounded-lg">
-                <ShieldCheck className="w-3.5 h-3.5" /> 100% Browser RAM • Zero File Upload
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0" /> 100% Browser RAM • Zero File Upload
               </div>
             </div>
 
             {/* Column 2: 8 Marketplaces */}
             <div>
               <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900 mb-3.5">
-                Marketplaces (8)
+                Marketplaces (8+)
               </h3>
               <ul className="space-y-2 text-xs text-slate-600">
                 {MARKETPLACES_LIST.map((mp) => (
@@ -77,7 +79,7 @@ export default function Footer() {
                     to="/tools/gstr1-filing"
                     className="hover:text-purple-700 transition font-semibold text-purple-700"
                   >
-                    4-Step GSTR-1 JSON Filing Studio
+                    GSTR-1 &amp; GSTR-3B JSON Filing Studio
                   </Link>
                 </li>
                 <li>
@@ -100,12 +102,12 @@ export default function Footer() {
                     to="/tools/flipkart-amazon-cropper"
                     className="hover:text-purple-700 transition"
                   >
-                    Flipkart &amp; Amazon FBA Cropper
+                    Flipkart, Amazon &amp; Blinkit Cropper
                   </Link>
                 </li>
                 <li>
                   <Link to="/tools/pdf-toolkit" className="hover:text-purple-700 transition">
-                    9-in-1 Seller PDF Toolkit
+                    15-in-1 Seller PDF Toolkit
                   </Link>
                 </li>
                 <li>
@@ -121,10 +123,10 @@ export default function Footer() {
               </ul>
             </div>
 
-            {/* Column 4: Platform & Compliance */}
+            {/* Column 4: Platform & Live Contact */}
             <div>
               <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900 mb-3.5">
-                Platform &amp; Security
+                Platform &amp; Support
               </h3>
               <ul className="space-y-2 text-xs text-slate-600">
                 <li>
@@ -137,7 +139,7 @@ export default function Footer() {
                 </li>
                 <li>
                   <Link to="/pricing" className="hover:text-purple-700 transition">
-                    Transparent 30-Day Pricing
+                    30-Day &amp; 365-Day Pricing
                   </Link>
                 </li>
                 <li>
@@ -145,12 +147,18 @@ export default function Footer() {
                     Seller Reconciliation Dashboard
                   </Link>
                 </li>
-                <li className="pt-1 text-slate-500">
-                  Support: <span className="font-semibold text-slate-700">{supportEmail}</span>
+                <li className="pt-1 text-slate-500 break-all">
+                  <a
+                    href={`mailto:${supportEmail}`}
+                    className="inline-flex items-center gap-1.5 font-semibold text-slate-700 hover:text-purple-700"
+                  >
+                    <Mail className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+                    <span>{supportEmail}</span>
+                  </a>
                 </li>
                 <li className="text-slate-500">
                   Billing Policy:{' '}
-                  <span className="font-semibold text-slate-700">Auto-Lock at 30 Days</span>
+                  <span className="font-semibold text-slate-700">Auto-Lock at Expiry</span>
                 </li>
               </ul>
             </div>
@@ -159,18 +167,18 @@ export default function Footer() {
           {/* Bottom Copyright & DPDP Compliance Bar */}
           <div className="mt-10 pt-6 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-slate-500">
             <p>© {new Date().getFullYear()} SellGst-Pro. Built in India for Indian eCommerce Sellers.</p>
-            <div className="flex items-center gap-4">
+            <div className="flex flex-wrap items-center justify-center gap-4">
               <span className="inline-flex items-center gap-1 text-slate-600 font-medium">
                 <Lock className="w-3 h-3 text-purple-600" /> DPDP Act 2023 Compliant
               </span>
-              <span>Salted Hash Auth</span>
+              <span>Salted Hash + OTP Auth</span>
               <span>Zero Server File Storage</span>
             </div>
           </div>
         </div>
       </footer>
 
-      {/* Floating Green WhatsApp Support Bubble (Matches Ecommatrics Bottom-Right CTA) */}
+      {/* Floating Green WhatsApp Support Bubble */}
       <a
         href={whatsappHref}
         target="_blank"
