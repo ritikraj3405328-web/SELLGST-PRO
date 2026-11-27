@@ -164,8 +164,9 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
       let returnsCount = 0;
       const skuMap = {};
 
+      const selectedMpId = marketplaceFilter === 'all' ? 'meesho' : marketplaceFilter;
       const mpLabel =
-        MARKETPLACES_LIST.find((m) => m.id === marketplaceFilter)?.name || 'Marketplace';
+        MARKETPLACES_LIST.find((m) => m.id === selectedMpId)?.name || 'Meesho';
 
       rows.forEach((row, idx) => {
         const keys = Object.keys(row);
@@ -256,7 +257,7 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
 
       const computed = {
         ...MARKETPLACE_ANALYTICS.all,
-        key: marketplaceFilter,
+        key: selectedMpId,
         label: `${mpLabel} Uploaded Settlement Audit`,
         period: `File: ${file.name} • Processed in Browser RAM`,
         kpis: {
@@ -425,7 +426,10 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
 
         <button
           type="button"
-          onClick={() => setActiveSection('reconcile')}
+          onClick={() => {
+            setActiveSection('reconcile');
+            if (marketplaceFilter === 'all') setMarketplaceFilter('meesho');
+          }}
           className={`px-4 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 transition ${
             activeSection === 'reconcile'
               ? 'bg-purple-600 text-white'
@@ -594,7 +598,10 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
               </h2>
               <button
                 type="button"
-                onClick={() => setActiveSection('reconcile')}
+                onClick={() => {
+                  setActiveSection('reconcile');
+                  if (marketplaceFilter === 'all') setMarketplaceFilter('meesho');
+                }}
                 className="text-xs font-bold text-purple-700 hover:underline inline-flex items-center gap-1"
               >
                 Upload Your CSV/XLSX <ArrowRight className="w-3.5 h-3.5" />
