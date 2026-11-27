@@ -4,12 +4,10 @@ import JSZip from 'jszip';
 import QRCode from 'qrcode';
 import JsBarcode from 'jsbarcode';
 import * as pdfjsLib from 'pdfjs-dist';
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
-if (typeof window !== 'undefined' && pdfjsLib?.GlobalWorkerOptions) {
-  pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
-    'pdfjs-dist/build/pdf.worker.min.mjs',
-    import.meta.url
-  ).toString();
+if (pdfjsLib?.GlobalWorkerOptions) {
+  pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 }
 
 const DEFAULT_PORTAL_URL = 'https://ritikraj3405328-web.github.io/SELLGST-PRO/';
@@ -557,7 +555,6 @@ export async function sortAndImposeBulkLabels({
         knownCouriers.find((c) => combinedSearch.includes(c.keyword))?.label ||
         'Standard Courier';
 
-      // Extract real SKU pattern from label text (e.g., "SKU: ABC-123" or "SKU ID: XYZ")
       const skuMatch = rawText.match(/SKU(?:\s*ID|\s*CODE)?\s*[:\-]\s*([A-Z0-9._-]{3,28})/);
       const detectedSku = skuMatch ? skuMatch[1] : 'GENERAL-SKU';
 
@@ -627,7 +624,6 @@ async function normalizeImageForPdfLib(imgFile) {
     return { bytes, isPng };
   }
 
-  // Convert WebP to PNG via Canvas in Browser RAM so pdf-lib embeds cleanly
   const dataUrl = await new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result);
@@ -690,7 +686,7 @@ function parsePageIndices(rangeStr, maxPages) {
  */
 async function renderActualPdfPageBlob(pdfDocument, pageNum, format = 'image/jpeg') {
   const page = await pdfDocument.getPage(pageNum);
-  const viewport = page.getViewport({ scale: 2.0 }); // Crisp 150+ DPI render
+  const viewport = page.getViewport({ scale: 2.0 });
 
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(viewport.width);
