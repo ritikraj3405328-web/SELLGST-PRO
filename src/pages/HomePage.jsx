@@ -7,14 +7,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Sparkles,
-  ShieldCheck,
-  TrendingUp,
   Layers,
-  FileCheck2,
-  Printer,
-  Calculator,
   Lock,
-  BarChart3,
   Zap,
   AlertTriangle,
   Star,
@@ -80,13 +74,13 @@ const PASTEL_CARD_THEMES = {
 const TOOL_CATEGORY_GROUPS = [
   {
     title: 'Ecommerce Tools',
-    subtitle: 'FBA, Meesho & Flipkart label studios',
+    subtitle: 'FBA, Meesho, Flipkart & Blinkit studios',
     headerImg: './images/cat-ecommerce.webp',
     viewAllPath: '/tools/thermal-qr-studio',
     totalCountLabel: 'View all 7 →',
     tools: [
       { name: 'Amazon FBA Label Generator', path: '/tools/amazon-fba-label', img: './images/amazon-fba-label.webp' },
-      { name: 'Amazon Label Cropper & Sorter', path: '/tools/flipkart-amazon-cropper', img: './images/amazon-label-cropper.webp' },
+      { name: 'Amazon & Blinkit Label Cropper', path: '/tools/flipkart-amazon-cropper', img: './images/amazon-label-cropper.webp' },
       { name: 'Flipkart Label Sorter', path: '/tools/flipkart-amazon-cropper', img: './images/flipkart-label-sorter.webp' },
       { name: 'Meesho Label Sorter & Crop', path: '/tools/meesho-cropper', img: './images/meesho-label-sorter.webp' },
       { name: 'Meesho Multi-Label Generator', path: '/tools/thermal-qr-studio', img: './images/meesho-multi-label.webp' },
@@ -95,16 +89,16 @@ const TOOL_CATEGORY_GROUPS = [
     ],
   },
   {
-    title: 'Seller Finance & Invoicing',
-    subtitle: 'Calculate profit, GST & GSTR-1 JSON',
+    title: 'GSTR-1, GSTR-3B & Finance',
+    subtitle: 'Calculate profit, ITC, GST & JSON',
     headerImg: './images/cat-finance.webp',
-    viewAllPath: '/tools/finance-gst-suite',
-    totalCountLabel: 'View all 4 →',
+    viewAllPath: '/tools/gstr1-filing',
+    totalCountLabel: 'Open GSTR-1 & 3B →',
     tools: [
-      { name: '4-Step GSTR-1 JSON Filing Studio', path: '/tools/gstr1-filing', img: './images/excel.webp' },
+      { name: '4-Step GSTR-1 & 3B Filing Studio', path: '/tools/gstr1-filing', img: './images/excel.webp' },
       { name: 'Profit Margin Calculator', path: '/tools/finance-gst-suite?tab=margin', img: './images/estimate-profit-margin.webp' },
-      { name: 'GST Calculator', path: '/tools/finance-gst-suite?tab=gst_tcs', img: './images/gst-calculator.webp' },
-      { name: 'GST Invoice Generator', path: '/tools/finance-gst-suite?tab=invoice_pdf', img: './images/invoice-generator.webp' },
+      { name: 'GST & Sec 52 TCS Calculator', path: '/tools/finance-gst-suite?tab=gst_tcs', img: './images/gst-calculator.webp' },
+      { name: 'GST Tax Invoice Generator', path: '/tools/finance-gst-suite?tab=invoice_pdf', img: './images/invoice-generator.webp' },
     ],
   },
   {
@@ -120,7 +114,7 @@ const TOOL_CATEGORY_GROUPS = [
       { name: 'Image Converter (JPG / PNG / WebP)', path: '/tools/image-sku-studio?tab=converter', img: './images/image-converter.webp' },
       { name: 'Thank You Card Maker', path: '/tools/image-sku-studio?tab=thank_you', img: './images/thank-you-card.webp' },
       { name: 'QR Code Generator', path: '/tools/image-sku-studio?tab=qr_studio', img: './images/meesho-qr-sticker.webp' },
-      { name: 'SKU ID Generator', path: '/tools/image-sku-studio?tab=sku_barcode', img: './images/dashboard.webp' },
+      { name: 'SKU ID & Scannable Barcode Sheet', path: '/tools/image-sku-studio?tab=sku_barcode', img: './images/dashboard.webp' },
     ],
   },
   {
@@ -135,7 +129,7 @@ const TOOL_CATEGORY_GROUPS = [
       { name: 'Rotate, Crop & Watermark PDF', path: '/tools/pdf-toolkit?tool=crop', img: './images/pdf-crop.webp' },
       { name: 'Compress, Edit & Redact PDF', path: '/tools/pdf-toolkit?tool=compress', img: './images/pdf-compress.webp' },
       { name: 'Compare PDF & Page Numbers', path: '/tools/pdf-toolkit?tool=compare', img: './images/pdf-compare.webp' },
-      { name: 'Image to PDF', path: '/tools/pdf-toolkit?tool=images_to_pdf', img: './images/image-to-pdf.webp' },
+      { name: 'Image (JPG/PNG/WebP) to PDF', path: '/tools/pdf-toolkit?tool=images_to_pdf', img: './images/image-to-pdf.webp' },
       { name: 'PDF to JPG & PDF to PNG', path: '/tools/pdf-toolkit?tool=pdf_to_jpg', img: './images/pdf-to-jpg.webp' },
     ],
   },
@@ -159,15 +153,14 @@ export default function HomePage({ onOpenAuth }) {
   const [openFaqIdx, setOpenFaqIdx] = useState(0);
   const [pricingPlans, setPricingPlans] = useState(DEFAULT_PRICING_PLANS);
 
-  // Auto-advance hero carousel every 5.5 seconds
+  // Reset auto-advance timer whenever user manually switches slide
   useEffect(() => {
     const timer = setInterval(() => {
       setSlideIdx((prev) => (prev + 1) % HERO_SLIDES.length);
     }, 5500);
     return () => clearInterval(timer);
-  }, []);
+  }, [slideIdx]);
 
-  // Load 1-click Admin-configured pricing plans
   useEffect(() => {
     fetchLivePricing().then((plans) => {
       if (Array.isArray(plans) && plans.length > 0) setPricingPlans(plans);
@@ -182,16 +175,14 @@ export default function HomePage({ onOpenAuth }) {
     `₹${Number(num || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
 
   return (
-    <div className="bg-white">
-      {/* =================================================================== */}
-      {/* 1. CENTERED HERO CAROUSEL + ANIKA .WEBP ILLUSTRATIONS               */}
-      {/* =================================================================== */}
+    <div className="bg-white w-full">
+      {/* 1. CENTERED HERO CAROUSEL */}
       <section className="hero-purple-glow border-b border-purple-100/80 overflow-hidden">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-12 sm:pt-14 sm:pb-14 text-center">
           <div key={currentSlide.id} className="space-y-4 animate-fade-up">
             <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-purple-100/90 border border-purple-200 text-purple-700 text-[11px] font-extrabold uppercase tracking-wider">
-              <Sparkles className="w-3.5 h-3.5" />
-              {currentSlide.eyebrow}
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span>{currentSlide.eyebrow}</span>
             </div>
 
             <h1 className="font-display text-3xl sm:text-5xl lg:text-[54px] font-extrabold text-slate-900 leading-[1.12] tracking-tight">
@@ -205,7 +196,6 @@ export default function HomePage({ onOpenAuth }) {
               {currentSlide.subtitle}
             </p>
 
-            {/* Centered Dual CTA Buttons */}
             <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
               <button
                 type="button"
@@ -226,8 +216,7 @@ export default function HomePage({ onOpenAuth }) {
             </div>
           </div>
 
-          {/* Centerpiece Real Anika Character Image (Instant Eager Load) */}
-          <div className="relative mx-auto w-full max-w-[300px] sm:max-w-[340px] mt-6 mb-2">
+          <div className="relative mx-auto w-full max-w-[270px] sm:max-w-[330px] mt-6 mb-2 animate-float-slow">
             <div className="absolute inset-6 rounded-full bg-purple-400/25 blur-2xl pointer-events-none" />
             <img
               src={currentHeroImg}
@@ -238,7 +227,6 @@ export default function HomePage({ onOpenAuth }) {
             />
           </div>
 
-          {/* Carousel Controls & Dots */}
           <div className="flex items-center justify-center gap-3 mt-2">
             <button
               type="button"
@@ -277,9 +265,7 @@ export default function HomePage({ onOpenAuth }) {
         </div>
       </section>
 
-      {/* =================================================================== */}
-      {/* 2. GEOMETRIC PURPLE STATS BAND + WHITE RECTANGULAR LOGO CARDS       */}
-      {/* =================================================================== */}
+      {/* 2. GEOMETRIC PURPLE STATS BAND + 8 MARKETPLACE CARDS */}
       <section className="purple-band-gradient text-white py-10 relative overflow-hidden">
         <svg
           className="absolute inset-0 w-full h-full opacity-10 pointer-events-none"
@@ -299,34 +285,34 @@ export default function HomePage({ onOpenAuth }) {
         </svg>
 
         <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-3 sm:grid-cols-5 gap-5 text-center">
+          <div className="grid grid-cols-3 sm:grid-cols-5 gap-4 sm:gap-5 text-center">
             <div>
-              <div className="font-display text-2xl sm:text-3xl font-extrabold">1,000+</div>
+              <div className="font-display text-xl sm:text-3xl font-extrabold">1,000+</div>
               <div className="text-[11px] sm:text-xs text-purple-200 font-medium mt-0.5">
                 Active Sellers
               </div>
             </div>
             <div>
-              <div className="font-display text-2xl sm:text-3xl font-extrabold">₹150 Cr+</div>
+              <div className="font-display text-xl sm:text-3xl font-extrabold">₹150 Cr+</div>
               <div className="text-[11px] sm:text-xs text-purple-200 font-medium mt-0.5">
                 Payouts Reconciled
               </div>
             </div>
             <div>
-              <div className="font-display text-2xl sm:text-3xl font-extrabold">20+ Rules</div>
+              <div className="font-display text-xl sm:text-3xl font-extrabold">GSTR-1 &amp; 3B</div>
               <div className="text-[11px] sm:text-xs text-purple-200 font-medium mt-0.5">
-                GSTR-1 Scan
+                Dual Return Engine
               </div>
             </div>
             <div className="col-span-3 sm:col-span-2 grid grid-cols-2 gap-4">
               <div>
-                <div className="font-display text-2xl sm:text-3xl font-extrabold">8</div>
+                <div className="font-display text-xl sm:text-3xl font-extrabold">8+</div>
                 <div className="text-[11px] sm:text-xs text-purple-200 font-medium mt-0.5">
                   Marketplaces
                 </div>
               </div>
               <div>
-                <div className="font-display text-2xl sm:text-3xl font-extrabold">32+</div>
+                <div className="font-display text-xl sm:text-3xl font-extrabold">32+</div>
                 <div className="text-[11px] sm:text-xs text-purple-200 font-medium mt-0.5">
                   Free RAM Tools
                 </div>
@@ -358,9 +344,7 @@ export default function HomePage({ onOpenAuth }) {
         </div>
       </section>
 
-      {/* =================================================================== */}
-      {/* 3. INTERACTIVE MULTI-MARKETPLACE DASHBOARD PREVIEW                  */}
-      {/* =================================================================== */}
+      {/* 3. INTERACTIVE MULTI-MARKETPLACE DASHBOARD PREVIEW */}
       <section className="py-14 sm:py-16 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="text-center max-w-2xl mx-auto mb-7">
           <span className="text-xs font-extrabold uppercase tracking-wider text-purple-600">
@@ -523,9 +507,7 @@ export default function HomePage({ onOpenAuth }) {
         </div>
       </section>
 
-      {/* =================================================================== */}
-      {/* 4. TRACK EVERY MARKETPLACE (SOFT PASTEL-TINTED 8-CARD GRID)         */}
-      {/* =================================================================== */}
+      {/* 4. TRACK EVERY MARKETPLACE */}
       <section className="py-14 bg-slate-50/60 border-y border-slate-200/70">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-2xl mx-auto mb-10">
@@ -576,16 +558,14 @@ export default function HomePage({ onOpenAuth }) {
         </div>
       </section>
 
-      {/* =================================================================== */}
-      {/* 5. SELLER REVIEWS ("Sellers love it")                               */}
-      {/* =================================================================== */}
+      {/* 5. SELLER REVIEWS */}
       <section className="py-16 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="text-center max-w-xl mx-auto mb-10">
           <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900">
             Sellers <span className="text-purple-600">love it</span>
           </h2>
           <p className="text-sm text-slate-600 mt-1.5">
-            Trusted by growing Indian D2C &amp; marketplace sellers across all 8 portals.
+            Trusted by growing Indian D2C &amp; marketplace sellers across all 8+ portals.
           </p>
         </div>
 
@@ -612,9 +592,7 @@ export default function HomePage({ onOpenAuth }) {
         </div>
       </section>
 
-      {/* =================================================================== */}
-      {/* 6. "WHAT IS SELLGST-PRO?" SPLIT SECTION + ANIKA-TRUST + BAR CHART   */}
-      {/* =================================================================== */}
+      {/* 6. WHAT IS SELLGST-PRO? */}
       <section className="py-14 bg-purple-50/40 border-y border-purple-100">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
@@ -631,7 +609,7 @@ export default function HomePage({ onOpenAuth }) {
                 </h2>
               </div>
               <p className="text-sm text-slate-600 leading-relaxed">
-                SellGst-Pro is an all-in-one reconciliation, GSTR-1 compliance, and thermal shipping utility suite built specifically for Indian marketplace sellers.
+                SellGst-Pro is an all-in-one reconciliation, GSTR-1 &amp; GSTR-3B compliance, and thermal shipping utility suite built specifically for Indian marketplace sellers.
               </p>
 
               <div className="space-y-3.5 pt-1">
@@ -678,10 +656,10 @@ export default function HomePage({ onOpenAuth }) {
                   />
                   <div>
                     <h3 className="text-sm font-extrabold text-slate-900">
-                      Built for Indian GST &amp; Browser RAM Privacy
+                      Built for Indian GSTR-1 &amp; GSTR-3B + Browser RAM Privacy
                     </h3>
                     <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
-                      Generate portal-ready GSTR-1 JSON with Negative B2CS Protection plus 32 free label &amp; PDF tools.
+                      Generate portal-ready GSTR-1 &amp; 3B JSON with Negative B2CS Protection plus 32+ free label &amp; PDF tools.
                     </p>
                   </div>
                 </div>
@@ -740,7 +718,7 @@ export default function HomePage({ onOpenAuth }) {
                 </div>
 
                 <div className="mt-4 flex items-center justify-between text-xs text-slate-500">
-                  <span>Auto-synced across Amazon, Flipkart &amp; Meesho</span>
+                  <span>Auto-synced across Amazon, Flipkart, Meesho &amp; Blinkit</span>
                   <Link
                     to="/sample-report"
                     className="font-extrabold text-purple-700 hover:underline inline-flex items-center gap-1"
@@ -754,16 +732,14 @@ export default function HomePage({ onOpenAuth }) {
         </div>
       </section>
 
-      {/* =================================================================== */}
-      {/* 7. HOW SELLGST-PRO WORKS (01, 02, 03) & 8 FEATURE CARDS             */}
-      {/* =================================================================== */}
+      {/* 7. HOW SELLGST-PRO WORKS */}
       <section className="py-16 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="text-center max-w-2xl mx-auto mb-10">
           <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900">
             How <span className="text-purple-600">SellGst-Pro</span> works
           </h2>
           <p className="text-sm text-slate-600 mt-2">
-            From raw marketplace ZIP/CSV files to GSTR-1 JSON and Executive Profit Excel in 3 simple steps.
+            From raw marketplace ZIP/CSV files to GSTR-1 &amp; GSTR-3B JSON and Executive Profit Excel in 3 simple steps.
           </p>
         </div>
 
@@ -772,17 +748,17 @@ export default function HomePage({ onOpenAuth }) {
             {
               step: '01',
               title: 'Upload Settlement or Label Files',
-              desc: 'Drop Meesho, Flipkart, or Amazon CSV/XLSX/ZIP reports. Everything processes locally in browser RAM.',
+              desc: 'Drop Meesho, Flipkart, Amazon, or Blinkit CSV/XLSX/ZIP reports. Everything processes locally in browser RAM.',
             },
             {
               step: '02',
               title: 'Auto-Audit Fees & 20+ GST Rules',
-              desc: 'Spot overcharged shipping slabs, loss-making SKUs, and negative B2CS states automatically.',
+              desc: 'Spot overcharged shipping slabs, loss-making SKUs, 18% fee ITC, and negative B2CS states automatically.',
             },
             {
               step: '03',
               title: 'Export Portal JSON, Excel & Labels',
-              desc: 'Download GSTN-ready JSON, 2-tab colored Executive Excel, or 300 DPI 4x6 thermal labels with QR cards.',
+              desc: 'Download GSTN-ready GSTR-1 & 3B JSON, colored Executive Excel, or 300 DPI 4x6 thermal labels with QR cards.',
             },
           ].map((item) => (
             <div key={item.step} className="saas-card p-6 border-purple-100">
@@ -815,8 +791,8 @@ export default function HomePage({ onOpenAuth }) {
             },
             {
               img: './images/excel.webp',
-              title: 'Colored 2-Tab Executive Excel',
-              desc: 'Overview + Action Plan workbook styled for instant business decisions.',
+              title: 'Colored CA & Executive Excel',
+              desc: 'Multi-tab workbooks styled for instant GST & profit decisions.',
             },
             {
               img: './images/meesho-multi-label.webp',
@@ -825,8 +801,8 @@ export default function HomePage({ onOpenAuth }) {
             },
             {
               icon: Layers,
-              title: 'Courier + SKU Bulk Sorter',
-              desc: 'Group 500+ labels by Valmo, Shadowfax, Delhivery & SKU in seconds.',
+              title: 'Real-Text Courier + SKU Sorter',
+              desc: 'Reads actual PDF text to group labels by Valmo, Shadowfax, Delhivery & SKU.',
             },
             {
               icon: AlertTriangle,
@@ -835,13 +811,13 @@ export default function HomePage({ onOpenAuth }) {
             },
             {
               icon: Lock,
-              title: '30-Day Auto Plan Lock',
-              desc: 'Zero surprise auto-debits — plans lock cleanly after 30 days.',
+              title: 'Auto Plan Lock (Zero Auto-Debit)',
+              desc: '30-day & 365-day plans lock cleanly on expiry with zero hidden charges.',
             },
             {
               icon: Zap,
               title: '100% Browser RAM Speed',
-              desc: 'Runs locally on mobile & desktop with zero server upload wait.',
+              desc: 'Runs locally on mobile, laptop & MacBook with zero server upload wait.',
             },
           ].map((feat) => {
             const Icon = feat.icon;
@@ -867,9 +843,7 @@ export default function HomePage({ onOpenAuth }) {
         </div>
       </section>
 
-      {/* =================================================================== */}
-      {/* 8. 32 FREE SELLER TOOLS (4 CATEGORY BOXES WITH REAL .WEBP ICONS)    */}
-      {/* =================================================================== */}
+      {/* 8. 32+ FREE SELLER TOOLS */}
       <section className="py-16 bg-purple-50/40 border-y border-purple-100">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-2xl mx-auto mb-10">
@@ -877,7 +851,7 @@ export default function HomePage({ onOpenAuth }) {
               100% FREE FOREVER • NO SIGNUP NEEDED
             </span>
             <h2 className="font-display text-2xl sm:text-4xl font-extrabold text-slate-900 mt-3">
-              32 free <span className="text-purple-600">seller tools</span>
+              32+ free <span className="text-purple-600">seller tools</span>
             </h2>
             <p className="text-sm text-slate-600 mt-2">
               Every utility runs inside browser RAM with a 1-click Sample Test button and live preview.
@@ -940,9 +914,7 @@ export default function HomePage({ onOpenAuth }) {
         </div>
       </section>
 
-      {/* =================================================================== */}
-      {/* 9. SIMPLE TRANSPARENT PRICING (Ecommatrics 4-Tier Layout)           */}
-      {/* =================================================================== */}
+      {/* 9. ALL 5 TRANSPARENT PRICING PLANS (INCL. ₹8,000 ANNUAL) */}
       <section className="py-16 bg-white border-b border-slate-200/80">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-2xl mx-auto mb-10">
@@ -950,71 +922,96 @@ export default function HomePage({ onOpenAuth }) {
               Simple, <span className="text-purple-600">honest pricing</span>
             </h2>
             <p className="text-sm text-slate-600 mt-2">
-              Every plan runs for 30 days and locks automatically at expiry — zero surprise auto-renewals.
+              Pick a 30-day cycle or our <strong>₹8,000 Full-Year (365 Days)</strong> Enterprise plan — zero surprise auto-renewals.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            {pricingPlans.map((plan) => (
-              <div
-                key={plan.id}
-                className={`rounded-2xl p-6 flex flex-col justify-between transition ${
-                  plan.popular
-                    ? 'bg-white border-2 border-purple-600 shadow-saas-lg relative'
-                    : 'bg-white border border-slate-200 shadow-saas'
-                }`}
-              >
-                {plan.popular && (
-                  <span className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full bg-purple-600 text-white text-[10px] font-extrabold uppercase tracking-wider">
-                    Most Popular
-                  </span>
-                )}
-
-                <div>
-                  <div className="text-[11px] font-extrabold uppercase tracking-wider text-purple-600">
-                    {plan.badge}
-                  </div>
-                  <h3 className="font-display text-lg font-extrabold text-slate-900 mt-1">
-                    {plan.name}
-                  </h3>
-                  <div className="mt-3 flex items-baseline gap-1">
-                    <span className="font-display text-3xl font-extrabold text-slate-900">
-                      ₹{plan.price}
-                    </span>
-                    <span className="text-xs text-slate-500 font-medium">{plan.periodLabel}</span>
-                  </div>
-                  <p className="text-xs text-slate-600 mt-2">{plan.description}</p>
-
-                  <ul className="mt-5 space-y-2.5 text-xs text-slate-700">
-                    {(plan.features || []).map((f) => (
-                      <li key={f} className="flex items-start gap-2">
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                        <span>{f}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => (onOpenAuth ? onOpenAuth('signup') : navigate('/pricing'))}
-                  className={`mt-6 w-full py-2.5 rounded-xl text-xs font-extrabold transition ${
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-5">
+            {pricingPlans.map((plan) => {
+              const isAnnual = plan.id === 'enterprise_annual' || Number(plan.durationDays) >= 365;
+              return (
+                <div
+                  key={plan.id}
+                  className={`rounded-2xl p-5 flex flex-col justify-between transition ${
                     plan.popular
-                      ? 'bg-purple-600 hover:bg-purple-700 text-white shadow-sm'
-                      : 'bg-purple-50 hover:bg-purple-100 text-purple-700'
+                      ? 'bg-white border-2 border-purple-600 shadow-saas-lg relative'
+                      : isAnnual
+                      ? 'bg-white border-2 border-amber-400 shadow-saas-lg relative'
+                      : 'bg-white border border-slate-200 shadow-saas'
                   }`}
                 >
-                  {plan.ctaText || 'Get Started'}
-                </button>
-              </div>
-            ))}
+                  {plan.popular && (
+                    <span className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full bg-purple-600 text-white text-[10px] font-extrabold uppercase tracking-wider whitespace-nowrap">
+                      Most Popular
+                    </span>
+                  )}
+                  {isAnnual && !plan.popular && (
+                    <span className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-extrabold uppercase tracking-wider whitespace-nowrap">
+                      Full Year • 365 Days
+                    </span>
+                  )}
+
+                  <div>
+                    <div
+                      className={`text-[10px] font-extrabold uppercase tracking-wider ${
+                        isAnnual ? 'text-amber-700' : 'text-purple-600'
+                      }`}
+                    >
+                      {plan.badge}
+                    </div>
+                    <h3 className="font-display text-lg font-extrabold text-slate-900 mt-1">
+                      {plan.name}
+                    </h3>
+                    <div className="mt-2.5 flex items-baseline gap-1 flex-wrap">
+                      <span className="font-display text-3xl font-extrabold text-slate-900">
+                        ₹{Number(plan.price).toLocaleString('en-IN')}
+                      </span>
+                      <span className="text-[11px] text-slate-500 font-medium">
+                        {plan.periodLabel || `/ ${plan.durationDays || 30} days`}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-600 mt-2">{plan.description}</p>
+
+                    <ul className="mt-5 space-y-2.5 text-xs text-slate-700">
+                      {(plan.features || []).map((f) => (
+                        <li key={f} className="flex items-start gap-2">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                          <span>{f}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => navigate('/pricing')}
+                    className={`mt-6 w-full py-2.5 rounded-xl text-xs font-extrabold transition ${
+                      plan.popular
+                        ? 'bg-purple-600 hover:bg-purple-700 text-white shadow-sm'
+                        : isAnnual
+                        ? 'bg-slate-950 hover:bg-purple-700 text-white'
+                        : 'bg-purple-50 hover:bg-purple-100 text-purple-700'
+                    }`}
+                  >
+                    {plan.ctaText || 'Get Started'}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="text-center mt-8">
+            <Link
+              to="/pricing"
+              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-extrabold text-purple-700 hover:underline"
+            >
+              View Full 5-Plan Side-by-Side Comparison Chart &amp; UPI Activation →
+            </Link>
           </div>
         </div>
       </section>
 
-      {/* =================================================================== */}
-      {/* 10. FAQ ACCORDION & BOTTOM PURPLE CTA BANNER                        */}
-      {/* =================================================================== */}
+      {/* 10. FAQ ACCORDION & BOTTOM PURPLE CTA BANNER */}
       <section className="py-16 max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
         <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900 text-center mb-8">
           Frequently asked questions
@@ -1057,7 +1054,7 @@ export default function HomePage({ onOpenAuth }) {
             Ready to know your true profit?
           </h2>
           <p className="text-sm text-purple-100 max-w-xl mx-auto mt-2.5">
-            Start with our free 30-day seller workspace, run your first GSTR-1 compliance scan, and download colored Executive Excel reports in seconds.
+            Start with our free 30-day seller workspace, run your first GSTR-1 &amp; GSTR-3B compliance scan, and download colored Executive Excel reports in seconds.
           </p>
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
             <button
@@ -1071,7 +1068,7 @@ export default function HomePage({ onOpenAuth }) {
               to="/tools/gstr1-filing"
               className="px-6 py-3.5 rounded-xl bg-purple-900/40 hover:bg-purple-900/60 border border-white/25 text-white text-sm font-bold transition"
             >
-              Try 4-Step GSTR-1 Studio
+              Try GSTR-1 &amp; 3B Studio
             </Link>
           </div>
         </div>
