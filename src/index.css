@@ -28,37 +28,45 @@ html.dark {
 }
 
 @layer base {
+  html {
+    font-size: 16px;
+    -webkit-text-size-adjust: 100%;
+    overflow-x: hidden;
+  }
+
   body {
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     color: var(--text-main);
     background-color: var(--surface-bg);
     overflow-x: hidden;
+    width: 100%;
     transition: background-color 0.22s ease, color 0.22s ease;
   }
 
   h1, h2, h3, h4, .font-display {
     font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
     letter-spacing: -0.02em;
+    overflow-wrap: break-word;
   }
 }
 
 /* Soft Purple Ambient Hero Glow (Light Mode Default + Dark Mode Variant) */
 .hero-purple-glow {
   background:
-    radial-gradient(circle at 50% 35%, rgba(124, 58, 237, 0.14) 0%, rgba(124, 58, 237, 0.04) 42%, transparent 72%),
-    radial-gradient(circle at 18% 72%, rgba(167, 139, 250, 0.11) 0%, transparent 55%),
+    radial-gradient(circle at 50% 32%, rgba(124, 58, 237, 0.15) 0%, rgba(124, 58, 237, 0.04) 44%, transparent 74%),
+    radial-gradient(circle at 18% 72%, rgba(167, 139, 250, 0.12) 0%, transparent 55%),
     #ffffff;
 }
 
 html.dark .hero-purple-glow {
   background:
-    radial-gradient(circle at 50% 35%, rgba(124, 58, 237, 0.26) 0%, rgba(91, 33, 182, 0.1) 45%, transparent 75%),
+    radial-gradient(circle at 50% 32%, rgba(124, 58, 237, 0.28) 0%, rgba(91, 33, 182, 0.12) 46%, transparent 76%),
     #0e0c1a;
 }
 
 /* Deep Purple Stats & CTA Banner */
 .purple-band-gradient {
-  background: linear-gradient(135deg, #5b21b6 0%, #6d28d9 48%, #7c3aed 100%);
+  background: linear-gradient(135deg, #4c1d95 0%, #6d28d9 48%, #7c3aed 100%);
   position: relative;
 }
 
@@ -69,19 +77,19 @@ html.dark .hero-purple-glow {
   border-radius: 1rem;
   box-shadow:
     0 1px 3px rgba(15, 23, 42, 0.03),
-    0 8px 24px -6px rgba(124, 58, 237, 0.06);
-  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1),
-              box-shadow 0.22s cubic-bezier(0.16, 1, 0.3, 1),
-              border-color 0.22s ease,
-              background-color 0.22s ease;
+    0 8px 24px -6px rgba(124, 58, 237, 0.07);
+  transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1),
+              box-shadow 0.24s cubic-bezier(0.16, 1, 0.3, 1),
+              border-color 0.24s ease,
+              background-color 0.24s ease;
 }
 
 .saas-card-hover:hover {
   transform: translateY(-3px);
   border-color: #a78bfa;
   box-shadow:
-    0 4px 12px rgba(124, 58, 237, 0.1),
-    0 16px 32px -8px rgba(124, 58, 237, 0.16);
+    0 6px 16px rgba(124, 58, 237, 0.12),
+    0 18px 34px -8px rgba(124, 58, 237, 0.18);
 }
 
 /* Marked-Box Seller Studio Container */
@@ -123,70 +131,82 @@ html.dark .upload-dropzone-active {
   border-color: #8b5cf6;
 }
 
-/* System-Wide Dark Mode Utility Overrides so every page & tool adapts cleanly */
-html.dark .bg-white,
-html.dark .bg-white\/95 {
+/* Print & QR Code Isolation Lock (Always Pure White #FFFFFF even in Dark Mode so cameras/scanners never fail) */
+.print-safe-white,
+html.dark .print-safe-white {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+}
+
+.print-safe-white * {
+  color-scheme: light;
+}
+
+/* System-Wide Dark Mode Utility Overrides */
+html.dark .bg-white:not(.print-safe-white),
+html.dark .bg-white\/95:not(.print-safe-white) {
   background-color: #161329 !important;
 }
 
-html.dark .bg-slate-50,
-html.dark .bg-slate-50\/60,
-html.dark .bg-slate-50\/70,
-html.dark .bg-slate-50\/80 {
+html.dark .bg-slate-50:not(.print-safe-white),
+html.dark .bg-slate-50\/60:not(.print-safe-white),
+html.dark .bg-slate-50\/70:not(.print-safe-white),
+html.dark .bg-slate-50\/80:not(.print-safe-white) {
   background-color: #120f22 !important;
 }
 
-html.dark .bg-slate-100 {
+html.dark .bg-slate-100:not(.print-safe-white) {
   background-color: #211c3a !important;
 }
 
-html.dark .bg-purple-50,
-html.dark .bg-purple-50\/40,
-html.dark .bg-purple-50\/50,
-html.dark .bg-purple-50\/60,
-html.dark .bg-purple-50\/70,
-html.dark .bg-purple-50\/80 {
+html.dark .bg-purple-50:not(.print-safe-white),
+html.dark .bg-purple-50\/40:not(.print-safe-white),
+html.dark .bg-purple-50\/50:not(.print-safe-white),
+html.dark .bg-purple-50\/60:not(.print-safe-white),
+html.dark .bg-purple-50\/70:not(.print-safe-white),
+html.dark .bg-purple-50\/80:not(.print-safe-white) {
   background-color: #221b3d !important;
 }
 
-html.dark .text-slate-900,
-html.dark .text-slate-800 {
+html.dark .text-slate-900:not(.print-safe-text),
+html.dark .text-slate-800:not(.print-safe-text) {
   color: #f8fafc !important;
 }
 
-html.dark .text-slate-700,
-html.dark .text-slate-600 {
+html.dark .text-slate-700:not(.print-safe-text),
+html.dark .text-slate-600:not(.print-safe-text) {
   color: #cbd5e1 !important;
 }
 
-html.dark .text-slate-500 {
+html.dark .text-slate-500:not(.print-safe-text) {
   color: #94a3b8 !important;
 }
 
-html.dark .border-slate-200,
-html.dark .border-slate-200\/80,
-html.dark .border-slate-100 {
+html.dark .border-slate-200:not(.print-safe-white),
+html.dark .border-slate-200\/80:not(.print-safe-white),
+html.dark .border-slate-100:not(.print-safe-white) {
   border-color: #2d2650 !important;
 }
 
-html.dark .border-purple-200,
-html.dark .border-purple-100 {
+html.dark .border-purple-200:not(.print-safe-white),
+html.dark .border-purple-100:not(.print-safe-white) {
   border-color: #3d316e !important;
 }
 
-html.dark input,
-html.dark select,
-html.dark textarea {
+html.dark input:not(.print-safe-input),
+html.dark select:not(.print-safe-input),
+html.dark textarea:not(.print-safe-input) {
   background-color: #1d1834 !important;
   color: #f8fafc !important;
   border-color: #392f66 !important;
 }
 
-/* Smooth Animations */
+/* Smooth Micro-Animations */
 @keyframes fadeUp {
   from {
     opacity: 0;
-    transform: translateY(12px);
+    transform: translateY(14px);
   }
   to {
     opacity: 1;
@@ -205,12 +225,25 @@ html.dark textarea {
   }
 }
 
+@keyframes floatSlow {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
 .animate-fade-up {
-  animation: fadeUp 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: fadeUp 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .animate-scan-row {
   animation: scanRowReveal 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-float-slow {
+  animation: floatSlow 4.5s ease-in-out infinite;
 }
 
 /* Clean Custom Scrollbars */
