@@ -18,12 +18,12 @@ const MARKETPLACE_CHECKS = {
     'Referral fee % category mismatch & FBA weight-handling slab overcharges',
     'Easy Ship shipping deductions vs actual volumetric slab audit',
     'Customer return refund vs SAFE-T claim eligibility tracking',
-    'Amazon MTR B2B + B2CS state-wise split & Sec 52 TCS reconciliation',
+    'Amazon MTR B2B + B2CS state-wise split, 18% fee ITC & GSTR-1/3B JSON',
   ],
   flipkart: [
     'Commission, Fixed Fee & Collection Fee breakdown per order ID',
     'Reverse shipping fee recovery on courier-damaged / wrong returns (SPF)',
-    'Flipkart B2C tax report state code & HSN 4/6/8-digit GSTR-1 mapping',
+    'Flipkart B2C tax report state code & HSN 4/6/8-digit GSTR-1/3B mapping',
     'Net bank NEFT settlement matching against order-level payouts',
   ],
   meesho: [
@@ -36,31 +36,31 @@ const MARKETPLACE_CHECKS = {
     'PPMP / JIT fashion commission & logistics slab reconciliation',
     'High-return apparel SKU drain detector & size-exchange tracking',
     'Credit note & return settlement timing across 15-day payout cycles',
-    'State-wise IGST / CGST / SGST liability summary for GSTR-1',
+    'State-wise IGST / CGST / SGST liability summary for GSTR-1 & 3B',
   ],
   nykaa: [
     'Beauty & personal care margin payout & promotional deduction audit',
     'Batch inwarding discrepancies & expired/damaged return tracking',
     'SKU-level net profit after marketplace marketing & ad deductions',
-    'Portal-ready GSTR-1 Table 7 B2CS & Table 12 HSN export',
+    'Portal-ready GSTR-1 Table 7 B2CS, Table 12 HSN & GSTR-3B ITC export',
   ],
   snapdeal: [
     'Value-segment COD & prepaid order settlement matching',
     'Courier weight dispute alerts & return logistics cost per SKU',
     'Product COGS + packaging vs actual bank payout audit',
-    'Monthly & QRMP quarterly GSTR-1 compliance scan',
+    'Monthly & QRMP quarterly GSTR-1 & GSTR-3B compliance scan',
   ],
   firstcry: [
     'SOR / JIT baby-care payout reconciliation & warehouse inwarding logs',
     'Credit note adjustments & return fee deductions per sub-order',
     'Net ROI & margin health ratios across active baby-care SKUs',
-    'CA-ready colorful Excel working sheets & GSTR-1 JSON',
+    'CA-ready colorful Excel working sheets & GSTR-1/3B JSON',
   ],
   blinkit: [
     'Quick-commerce dark-store inwarding & replenishment payout tracking',
     'Storage, fulfillment & promotional fee deduction transparency',
     'Fast-moving SKU profit velocity & low-return margin insights',
-    'Automated GST invoice & Table 14 e-commerce TCS reconciliation',
+    'Automated GST invoice, Table 14 TCS & GSTR-3B ITC reconciliation',
   ],
 };
 
@@ -76,8 +76,7 @@ export default function MarketplacePage({ onOpenAuth }) {
     `₹${Number(val || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
 
   return (
-    <div className="bg-white">
-      {/* Top Marketplace Switcher Bar */}
+    <div className="bg-white w-full">
       <div className="bg-slate-50 border-b border-slate-200/80">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex items-center gap-2 overflow-x-auto no-scrollbar">
           <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400 shrink-0 mr-1">
@@ -106,7 +105,6 @@ export default function MarketplacePage({ onOpenAuth }) {
         </div>
       </div>
 
-      {/* Hero Header */}
       <section className="hero-purple-glow border-b border-purple-100">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 lg:py-16">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
@@ -116,7 +114,7 @@ export default function MarketplacePage({ onOpenAuth }) {
                   className="w-2.5 h-2.5 rounded-full"
                   style={{ backgroundColor: activeMp.badgeHex }}
                 />
-                {activeMp.name} Payment Reconciliation &amp; GSTR-1
+                {activeMp.name} Payment Reconciliation, GSTR-1 &amp; GSTR-3B
               </div>
 
               <h1 className="font-display text-3xl sm:text-5xl font-extrabold text-slate-900 leading-tight">
@@ -125,7 +123,7 @@ export default function MarketplacePage({ onOpenAuth }) {
               </h1>
 
               <p className="text-sm sm:text-base text-slate-600 leading-relaxed max-w-2xl">
-                {activeMp.summary} Reconcile every order ID, catch reverse shipping leaks, and generate portal-ready GSTR-1 JSON in browser RAM.
+                {activeMp.summary} Reconcile every order ID, catch reverse shipping leaks, and generate portal-ready GSTR-1 &amp; GSTR-3B JSON in browser RAM.
               </p>
 
               <div className="flex flex-wrap items-center gap-3 pt-2">
@@ -148,7 +146,7 @@ export default function MarketplacePage({ onOpenAuth }) {
                   className="inline-flex items-center gap-2 px-5 py-3.5 rounded-xl bg-white border border-slate-200 hover:border-purple-300 text-slate-800 text-sm font-bold transition"
                 >
                   <FileCheck2 className="w-4 h-4 text-purple-600" />
-                  {activeMp.name} GSTR-1 Studio
+                  {activeMp.name} GSTR-1 &amp; 3B Studio
                 </Link>
               </div>
 
@@ -164,7 +162,6 @@ export default function MarketplacePage({ onOpenAuth }) {
               </div>
             </div>
 
-            {/* Right KPI Summary Card */}
             <div className="lg:col-span-5">
               <div className="saas-card p-6 border-purple-200 space-y-4">
                 <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -237,7 +234,6 @@ export default function MarketplacePage({ onOpenAuth }) {
         </div>
       </section>
 
-      {/* What SellGst-Pro Audits for This Marketplace */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           <div className="lg:col-span-6 space-y-4">
@@ -264,7 +260,6 @@ export default function MarketplacePage({ onOpenAuth }) {
             </div>
           </div>
 
-          {/* Dedicated Seller Tools for This Marketplace */}
           <div className="lg:col-span-6 space-y-4">
             <span className="text-xs font-extrabold uppercase tracking-wider text-purple-600">
               FREE COMPANION TOOLS
@@ -278,7 +273,7 @@ export default function MarketplacePage({ onOpenAuth }) {
                 to={
                   activeMp.id === 'meesho'
                     ? '/tools/meesho-cropper'
-                    : activeMp.id === 'flipkart' || activeMp.id === 'amazon'
+                    : activeMp.id === 'flipkart' || activeMp.id === 'amazon' || activeMp.id === 'blinkit'
                     ? '/tools/flipkart-amazon-cropper'
                     : '/tools/thermal-qr-studio'
                 }
@@ -303,10 +298,10 @@ export default function MarketplacePage({ onOpenAuth }) {
                   <FileCheck2 className="w-5 h-5" />
                 </div>
                 <h3 className="text-sm font-extrabold text-slate-900">
-                  4-Step GSTR-1 JSON Builder
+                  GSTR-1 &amp; GSTR-3B JSON Builder
                 </h3>
                 <p className="text-xs text-slate-600 mt-1">
-                  Auto-scan 20+ GST rules &amp; protect negative B2CS states before portal upload.
+                  Auto-scan GST rules, compute 18% fee ITC &amp; protect negative B2CS states.
                 </p>
               </Link>
 
