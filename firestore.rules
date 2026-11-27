@@ -7,9 +7,10 @@ service cloud.firestore {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
     }
 
+    // Master Admin Verification (Updated New UID + Admin Email)
     function isMasterAdmin() {
       return request.auth != null && (
-        request.auth.uid == 'I0lGT4q6utSog4lt2f7CVaWlZ1J2' ||
+        request.auth.uid == 'wjvtDfGzfWZAhIPR7SkkSaREMfo2' ||
         (request.auth.token.email != null &&
          request.auth.token.email.lower() == 'ritikraj3405328@gmail.com')
       );
@@ -26,7 +27,12 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 2. USER CREDENTIALS
+    // 2. LEGACY USERS COLLECTION (Auto-Filled by Setup Tool)
+    match /users/{userId} {
+      allow read, write: if isMasterAdmin() || (request.auth != null && request.auth.uid == userId);
+    }
+
+    // 3. USER CREDENTIALS
     match /user_credentials/{emailId} {
       allow get: if isValidString(emailId, 5, 160);
       allow list: if isMasterAdmin();
@@ -47,7 +53,7 @@ service cloud.firestore {
       allow delete: if isMasterAdmin();
     }
 
-    // 3. SELLER PROFILES & REAL-TIME APPROVAL SYNC
+    // 4. SELLER PROFILES & REAL-TIME APPROVAL SYNC
     match /sellers/{userId} {
       allow get: if isValidString(userId, 8, 80);
       allow list: if isMasterAdmin();
@@ -70,12 +76,11 @@ service cloud.firestore {
       allow delete: if isMasterAdmin();
     }
 
-    // 4. MANUAL UPI PAYMENT REQUESTS (Duplicate UTR Locked by Document ID = UTR)
+    // 5. MANUAL UPI PAYMENT REQUESTS (Duplicate UTR Locked by Document ID)
     match /payment_requests/{utrDocId} {
       allow get: if isValidString(utrDocId, 6, 40);
       allow list: if isMasterAdmin();
 
-      // Strictly allow creating a UTR document ONLY ONCE (prevents duplicate UTR spam)
       allow create: if !exists(/databases/$(database)/documents/payment_requests/$(utrDocId))
                     && request.resource.data.keys().hasAll(['userId', 'email', 'planId', 'amount', 'utrNumber', 'status'])
                     && request.resource.data.status == 'pending'
@@ -87,7 +92,7 @@ service cloud.firestore {
       allow update, delete: if isMasterAdmin();
     }
 
-    // 5. LIVE PRICING CONFIGURATION
+    // 6. LIVE PRICING CONFIGURATION
     match /pricing_config/{docId} {
       allow read: if true;
       allow create, update: if isMasterAdmin()
@@ -97,14 +102,14 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 6. SYSTEM CONFIG
+    // 7. SYSTEM CONFIG
     match /system_config/{docId} {
       allow read: if true;
       allow create, update: if isMasterAdmin();
       allow delete: if false;
     }
 
-    // 7. EMAIL ACTIVITY OUTBOX LOGS
+    // 8. EMAIL ACTIVITY OUTBOX LOGS
     match /email_outbox/{mailId} {
       allow create: if request.resource.data.keys().hasAll(['to', 'type', 'sentAtMs'])
                     && isValidString(request.resource.data.to, 5, 160)
@@ -123,7 +128,7 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // 8. DPDP TRAFFIC LOGS
+    // 9. DPDP TRAFFIC LOGS
     match /dpdp_traffic/{logId} {
       allow create: if request.resource.data.keys().hasAll(['source', 'timestampMs'])
                     && request.resource.data.source in [
@@ -138,7 +143,7 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // 9. DEFAULT DENY-ALL FALLBACK
+    // 10. DEFAULT DENY-ALL FALLBACK
     match /{document=**} {
       allow read, write: if false;
     }
