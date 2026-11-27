@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { onAuthStateChanged } from 'firebase/auth';
 import {
   ShieldCheck,
   Lock,
@@ -59,6 +60,7 @@ import {
   upsertSellerProfile,
   dispatchColorfulEmail,
   ensureFirebaseAdminSession,
+  signInFirebaseAdminWithDetails,
   auth,
 } from '../firebase/config';
 import {
@@ -70,9 +72,10 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
   const [isAuthenticated, setIsAuthenticated] = useState(() => validateAdminSessionToken());
 
   // --- 4-LAYER ADMIN GATE STATE (Credentials -> Mandatory Email OTP / Password Reset) ---
-  const [gateView, setGateView] = useState('credentials'); // 'credentials' | 'otp' | 'reset_form' | 'reset_otp'
+  const [gateView, setGateView] = useState('credentials');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [cloudGatePass, setCloudGatePass] = useState('');
   const [mathQuiz, setMathQuiz] = useState(() => generateSingleDigitMathQuiz());
   const [quizAnswer, setQuizAnswer] = useState('');
   const [loginError, setLoginError] = useState('');
@@ -101,8 +104,9 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
   });
   const [loadingData, setLoadingData] = useState(false);
 
-  // Cloud Firebase Auth Sync State (for Firestore Rules Master Admin access)
+  // Cloud Firebase Auth Sync State
   const [fbSyncPass, setFbSyncPass] = useState('');
+  const [fbSyncError, setFbSyncError] = useState('');
   const [fbConnected, setFbConnected] = useState(() => Boolean(auth?.currentUser));
 
   const [trafficFilter, setTrafficFilter] = useState('ALL');
@@ -156,7 +160,7 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
     return () => clearInterval(guardInterval);
   }, [isAuthenticated]);
 
-  const loadAdminData = async () => {
+  const loadAdminData = useCallback(async () => {
     setLoadingData(true);
     try {
       const [livePlans, cfg, allUsers, payReqs, logs] = await Promise.all([
@@ -179,13 +183,29 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
     } finally {
       setLoadingData(false);
     }
-  };
+  }, [onSystemConfigUpdated]);
+
+  // Automatically restore & sync Firebase Cloud Auth session whenever auth state resolves
+  useEffect(() => {
+    if (!auth) return;
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      const connected = Boolean(user);
+      setFbConnected(connected);
+      if (connected) {
+        setFbSyncError('');
+        if (isAuthenticated) {
+          loadAdminData();
+        }
+      }
+    });
+    return () => unsubscribe();
+  }, [isAuthenticated, loadAdminData]);
 
   useEffect(() => {
     if (isAuthenticated) {
       loadAdminData();
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, loadAdminData]);
 
   // Helper: Send 6-Digit Admin Security OTP to Master Email
   const sendAdminSecurityOtp = async (purposeLabel, emailType) => {
@@ -212,7 +232,7 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
     });
   };
 
-  // Step 1 & 2: Verify Math Quiz + Salted Admin Password -> Dispatch Mandatory Email OTP
+  // Step 1 & 2: Verify Math Quiz + Salted Admin Password -> Auto-Connect Cloud -> Send Email OTP
   const handleAdminCredentialSubmit = async (e) => {
     e.preventDefault();
     setLoginError('');
@@ -251,11 +271,14 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
         return;
       }
 
-      // Silently connect Firebase Auth session if password matches Firebase Admin Auth
-      const fbOk = await ensureFirebaseAdminSession(masterEmail, password);
-      if (fbOk) setFbConnected(true);
+      // Silently connect Firebase Cloud Auth session (tries cloudGatePass if given, else Admin password)
+      const passForCloud = cloudGatePass.trim() || password;
+      const fbOk = await ensureFirebaseAdminSession(masterEmail, passForCloud);
+      if (fbOk) {
+        setFbConnected(true);
+        setFbSyncError('');
+      }
 
-      // Dispatch Mandatory 6-Digit Email OTP before unlocking console
       await sendAdminSecurityOtp('Master Admin Console Login', 'ADMIN_LOGIN_OTP');
       setVerifiedUsername(username.trim() || 'admin');
       setGateView('otp');
@@ -375,15 +398,17 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
 
   const handleManualCloudSync = async (e) => {
     e.preventDefault();
+    setFbSyncError('');
     if (!fbSyncPass) return;
-    const ok = await ensureFirebaseAdminSession(masterEmail, fbSyncPass);
-    if (ok) {
+
+    const res = await signInFirebaseAdminWithDetails(masterEmail, fbSyncPass);
+    if (res.ok) {
       setFbConnected(true);
       setFbSyncPass('');
       triggerToast('Connected to Firebase Cloud Master Admin session!');
       loadAdminData();
     } else {
-      triggerToast('Firebase Auth password did not match. Check your Firebase Auth password.');
+      setFbSyncError(res.error);
     }
   };
 
@@ -629,7 +654,7 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
               </div>
             )}
 
-            {/* STEP 1: USERNAME + PASSWORD + MATH QUIZ */}
+            {/* STEP 1: USERNAME + PASSWORD + OPTIONAL CLOUD SYNC + MATH QUIZ */}
             {gateView === 'credentials' && (
               <form onSubmit={handleAdminCredentialSubmit} className="space-y-4">
                 <div>
@@ -677,6 +702,21 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
                     />
                   </div>
                 </div>
+
+                {!fbConnected && (
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                      FIREBASE CLOUD PASSWORD (OPTIONAL IF DIFFERENT)
+                    </label>
+                    <input
+                      type="password"
+                      value={cloudGatePass}
+                      onChange={(e) => setCloudGatePass(e.target.value)}
+                      placeholder="Leave blank if same as Admin Password"
+                      className="w-full px-3.5 py-2 rounded-xl border border-slate-200 focus:border-purple-600 text-xs font-semibold outline-none transition"
+                    />
+                  </div>
+                )}
 
                 <div className="p-4 rounded-2xl bg-purple-50 border-2 border-purple-200 space-y-2.5">
                   <div className="flex items-center justify-between">
@@ -897,7 +937,6 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
 
   return (
     <div className="min-h-screen bg-slate-50/70 w-full">
-      {/* Top Admin Header */}
       <header className="bg-white border-b border-purple-200 sticky top-0 z-30">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5">
@@ -915,6 +954,11 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2">
+            {fbConnected && (
+              <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-extrabold">
+                <CheckCircle2 className="w-3.5 h-3.5" /> Cloud Synced
+              </span>
+            )}
             <button
               type="button"
               onClick={loadAdminData}
@@ -948,34 +992,41 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
           </div>
         )}
 
-        {/* Cloud DB Session Helper (Shown only if Firebase Auth isn't synced yet) */}
+        {/* Fallback Cloud DB Session Helper (Shown only if Firebase Auth password differs from Admin password) */}
         {!fbConnected && (
           <form
             onSubmit={handleManualCloudSync}
-            className="p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            className="p-4 rounded-2xl bg-amber-50 border border-amber-200 space-y-2"
           >
-            <div className="flex items-start gap-2.5 text-xs text-amber-950">
-              <Database className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-              <div>
-                <strong>Cloud Firestore Write Sync:</strong> Enter your Firebase Auth password for{' '}
-                <code>{masterEmail}</code> so live pricing &amp; UPI approvals sync directly to Firestore.
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5 text-xs text-amber-950">
+                <Database className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <strong>Cloud Firestore Sync Required:</strong> Enter your Firebase Authentication password for{' '}
+                  <code>{masterEmail}</code> once to load &amp; approve all cloud UPI requests.
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <input
+                  type="password"
+                  value={fbSyncPass}
+                  onChange={(e) => setFbSyncPass(e.target.value)}
+                  placeholder="Firebase Auth Password"
+                  className="px-3 py-2 rounded-xl border border-amber-300 bg-white text-xs font-semibold outline-none"
+                />
+                <button
+                  type="submit"
+                  className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold"
+                >
+                  Sync Cloud
+                </button>
               </div>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <input
-                type="password"
-                value={fbSyncPass}
-                onChange={(e) => setFbSyncPass(e.target.value)}
-                placeholder="Firebase Auth Password"
-                className="px-3 py-2 rounded-xl border border-amber-300 bg-white text-xs font-semibold outline-none"
-              />
-              <button
-                type="submit"
-                className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold"
-              >
-                Sync Cloud
-              </button>
-            </div>
+            {fbSyncError && (
+              <div className="text-[11px] font-bold text-red-700 pl-6">
+                Error: {fbSyncError} (Make sure <code>sellgst-pro.pages.dev</code> is added in Firebase Console → Authentication → Settings → Authorized domains)
+              </div>
+            )}
           </form>
         )}
 
@@ -1028,7 +1079,7 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
           </div>
         </div>
 
-        {/* Responsive Multi-Row Grid Navigation (Never cuts off on Mobile or Desktop) */}
+        {/* Responsive Multi-Row Grid Navigation */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2">
           {adminNavTabs.map((tab) => {
             const Icon = tab.icon;
