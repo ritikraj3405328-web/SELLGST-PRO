@@ -11,7 +11,6 @@ import {
   Layers,
   Save,
   QrCode,
-  FileText,
 } from 'lucide-react';
 import {
   CROP_PRESETS,
@@ -21,7 +20,8 @@ import {
   triggerBlobDownload,
 } from '../utils/pdfEngine';
 
-const TEMPLATE_STORAGE_KEY = 'sellgst_pro_brand_qr_template_v1';
+const TEMPLATE_STORAGE_KEY = 'sellgst_pro_brand_qr_template_v2';
+const DEFAULT_LIVE_URL = 'https://ritikraj3405328-web.github.io/SELLGST-PRO/';
 
 export default function ThermalQrStudio() {
   const fileInputRef = useRef(null);
@@ -38,7 +38,7 @@ export default function ThermalQrStudio() {
   const [storeName, setStoreName] = useState('SELLGST-PRO STORE');
   const [placement, setPlacement] = useState('bottom_strip');
   const [headline, setHeadline] = useState('Thank You for Shopping With Us!');
-  const [qrUrl, setQrUrl] = useState('https://sellgst-pro.pages.dev');
+  const [qrUrl, setQrUrl] = useState(DEFAULT_LIVE_URL);
   const [subtext, setSubtext] = useState('Scan QR for 5★ Review, Warranty & WhatsApp Support');
 
   const [liveQrDataUrl, setLiveQrDataUrl] = useState('');
@@ -47,7 +47,6 @@ export default function ThermalQrStudio() {
   const [errorMsg, setErrorMsg] = useState('');
   const [templateSavedToast, setTemplateSavedToast] = useState(false);
 
-  // Load saved Brand QR template on mount
   useEffect(() => {
     try {
       const saved = localStorage.getItem(TEMPLATE_STORAGE_KEY);
@@ -60,14 +59,19 @@ export default function ThermalQrStudio() {
         if (parsed.placement) setPlacement(parsed.placement);
       }
     } catch {
-      // ignore storage errors
+      // ignore
     }
   }, []);
 
-  // Live QR preview generator
+  useEffect(() => {
+    if (!templateSavedToast) return;
+    const t = setTimeout(() => setTemplateSavedToast(false), 2500);
+    return () => clearTimeout(t);
+  }, [templateSavedToast]);
+
   useEffect(() => {
     let active = true;
-    QRCode.toDataURL(qrUrl.trim() || 'https://sellgst-pro.pages.dev', {
+    QRCode.toDataURL(qrUrl.trim() || DEFAULT_LIVE_URL, {
       width: 180,
       margin: 1,
       color: { dark: '#1e1b4b', light: '#ffffff' },
@@ -125,7 +129,6 @@ export default function ThermalQrStudio() {
       JSON.stringify({ storeName, headline, qrUrl, subtext, placement })
     );
     setTemplateSavedToast(true);
-    setTimeout(() => setTemplateSavedToast(false), 2500);
   };
 
   const handleGenerateAndDownload = async () => {
@@ -134,7 +137,6 @@ export default function ThermalQrStudio() {
 
     let activeBuffers = pdfBuffers;
     if (!activeBuffers.length) {
-      // Auto-load sample if user clicks download immediately so it never fails blankly
       const sampleBuf = generateSampleShippingLabelsPdf('Meesho', 2);
       activeBuffers = [{ name: 'Sample_Thermal_Labels.pdf', buffer: sampleBuf }];
       setPdfBuffers(activeBuffers);
@@ -175,7 +177,7 @@ export default function ThermalQrStudio() {
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-8 w-full">
       {/* Top Studio Header */}
       <div className="mb-6">
         <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-100 text-purple-700 text-[11px] font-extrabold uppercase tracking-wider mb-2">
@@ -188,7 +190,7 @@ export default function ThermalQrStudio() {
           4x6 Thermal Label, Thank You Card &amp; Store QR Studio
         </h1>
         <p className="text-xs sm:text-sm text-slate-600 mt-1.5">
-          Auto-crop Meesho, Flipkart &amp; Amazon shipping labels (.PDF / .ZIP) and attach your custom Thank You + Review/WhatsApp QR sticker.
+          Auto-crop Meesho, Flipkart, Amazon, Blinkit &amp; Myntra shipping labels (.PDF / .ZIP) and attach your custom Thank You + Review/WhatsApp QR sticker.
         </p>
 
         {/* Action Toolbar */}
@@ -230,16 +232,14 @@ export default function ThermalQrStudio() {
       <div className="studio-workspace p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* LEFT 7 COLUMNS: STEP 1 & STEP 2 CONTROLS */}
         <div className="lg:col-span-7 space-y-6">
-          {/* Card 1: Upload & Crop Settings */}
-          <div className="saas-card p-5 border-slate-200">
+          <div className="saas-card p-4 sm:p-5 border-slate-200">
             <h2 className="text-sm font-extrabold text-slate-900">
-              1. Upload Shipping Labels (.PDF or Meesho .ZIP)
+              1. Upload Shipping Labels (.PDF or Marketplace .ZIP)
             </h2>
             <p className="text-xs text-slate-500 mt-0.5 mb-4">
               Your shipping label files never leave your device — processed 100% locally in browser memory.
             </p>
 
-            {/* Dropzone */}
             <div
               onClick={() => fileInputRef.current?.click()}
               className="upload-dropzone rounded-2xl p-6 text-center cursor-pointer"
@@ -259,11 +259,10 @@ export default function ThermalQrStudio() {
                   : 'Tap or Drop Shipping Label .PDF / .ZIP File'}
               </div>
               <p className="text-[11px] text-slate-500 mt-1">
-                Supports single or multi-page Meesho, Flipkart &amp; Amazon label PDFs and ZIP bundles
+                Supports Meesho, Flipkart, Amazon, Blinkit &amp; Myntra PDFs and ZIP bundles
               </p>
             </div>
 
-            {/* Crop Preset & Print Layout */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 mt-4">
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">
@@ -299,7 +298,6 @@ export default function ThermalQrStudio() {
               </div>
             </div>
 
-            {/* 4-Side Trim % Controls */}
             <div className="grid grid-cols-4 gap-2.5 mt-3.5">
               {[
                 ['top', 'Top Trim (%)'],
@@ -323,7 +321,6 @@ export default function ThermalQrStudio() {
               ))}
             </div>
 
-            {/* Custom Footer Note */}
             <div className="mt-3.5">
               <label className="block text-[11px] font-bold text-slate-700 mb-1">
                 Custom Label Footer / Handling Note (Optional)
@@ -338,8 +335,7 @@ export default function ThermalQrStudio() {
             </div>
           </div>
 
-          {/* Card 2: Thank You Card & Store QR Sticker Merger */}
-          <div className="saas-card p-5 border-slate-200">
+          <div className="saas-card p-4 sm:p-5 border-slate-200">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-sm font-extrabold text-slate-900">
@@ -428,7 +424,7 @@ export default function ThermalQrStudio() {
                 />
               </div>
 
-              <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
+              <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[11px] text-slate-500">
                   {templateSavedToast
                     ? '✓ Brand QR Template saved to device!'
@@ -447,9 +443,9 @@ export default function ThermalQrStudio() {
           </div>
         </div>
 
-        {/* RIGHT 5 COLUMNS: LIVE 4x6 THERMAL PREVIEW (300 DPI READY) */}
+        {/* RIGHT 5 COLUMNS: LIVE 4x6 THERMAL PREVIEW (DARK-MODE ISOLATED WHITE) */}
         <div className="lg:col-span-5 flex flex-col justify-between">
-          <div className="saas-card p-5 border-purple-200 bg-slate-50/60">
+          <div className="saas-card p-4 sm:p-5 border-purple-200 bg-slate-50/60">
             <div className="flex items-center justify-between mb-3">
               <div>
                 <h3 className="text-sm font-extrabold text-slate-900">
@@ -464,30 +460,27 @@ export default function ThermalQrStudio() {
               </span>
             </div>
 
-            {/* Simulated Thermal Label Sheet */}
-            <div className="bg-white border-2 border-slate-900 rounded-xl p-3.5 shadow-md max-w-[330px] mx-auto my-3">
-              {/* Courier Top Header */}
+            {/* Print-Safe Pure White Thermal Sheet (Never turns dark in Dark Mode) */}
+            <div className="print-safe-white border-2 border-slate-900 rounded-xl p-3.5 shadow-md max-w-[330px] mx-auto my-3">
               <div className="bg-slate-900 text-white px-2.5 py-1.5 rounded flex items-center justify-between text-[10px] font-extrabold tracking-wider">
                 <span>EXPRESS COURIER • PREPAID</span>
                 <span>4×6 THERMAL</span>
               </div>
 
-              {/* Recipient Address Block */}
               <div className="py-2.5 px-1 border-b border-slate-200">
                 <div className="text-[9px] font-extrabold uppercase text-slate-400">
                   DELIVER TO:
                 </div>
-                <div className="text-xs font-extrabold text-slate-900 mt-0.5">
+                <div className="print-safe-text text-xs font-extrabold text-slate-900 mt-0.5">
                   Aarav Sharma • +91 98000 00000
                 </div>
-                <div className="text-[10px] text-slate-600 leading-snug">
+                <div className="print-safe-text text-[10px] text-slate-600 leading-snug">
                   Flat 402, Green Valley Residency, Sector 14
                   <br />
                   Mumbai, Maharashtra — 400053
                 </div>
               </div>
 
-              {/* Barcode Graphic */}
               <div className="py-2.5 border-b border-slate-200 text-center">
                 <div className="flex items-center justify-center gap-[2px] h-9 px-3">
                   {[...Array(38)].map((_, idx) => (
@@ -497,14 +490,13 @@ export default function ThermalQrStudio() {
                     />
                   ))}
                 </div>
-                <div className="text-[10px] font-mono font-bold text-slate-800 mt-1">
+                <div className="print-safe-text text-[10px] font-mono font-bold text-slate-800 mt-1">
                   AWB: VLM9823410921
                 </div>
               </div>
 
-              {/* SKU & Order Meta */}
-              <div className="py-2 text-[10px] text-slate-700 space-y-0.5">
-                <div className="font-extrabold text-slate-900">
+              <div className="py-2 text-[10px] print-safe-text text-slate-700 space-y-0.5">
+                <div className="print-safe-text font-extrabold text-slate-900">
                   SKU: SKU-WLC-PRO-01 &nbsp;|&nbsp; QTY: 1
                 </div>
                 <div>Order ID: ORD-2026-88101</div>
@@ -512,22 +504,21 @@ export default function ThermalQrStudio() {
               </div>
 
               {footerNote.trim() && (
-                <div className="mt-1.5 px-2 py-1 rounded bg-slate-100 text-[9px] font-extrabold text-slate-700 uppercase truncate">
+                <div className="mt-1.5 px-2 py-1 rounded bg-slate-100 print-safe-text text-[9px] font-extrabold text-slate-700 uppercase truncate">
                   {footerNote}
                 </div>
               )}
 
-              {/* Embedded Thank You + QR Strip */}
               {attachQrCard && (
-                <div className="mt-2.5 p-2.5 rounded-lg border-2 border-purple-400 bg-purple-50/60 flex items-center justify-between gap-2.5">
+                <div className="print-safe-white mt-2.5 p-2.5 rounded-lg border-2 border-purple-500 flex items-center justify-between gap-2.5">
                   <div className="min-w-0 flex-1">
                     <div className="text-[9px] font-extrabold uppercase tracking-wider text-purple-700 truncate">
                       {storeName || 'SELLGST-PRO STORE'}
                     </div>
-                    <div className="text-[11px] font-extrabold text-slate-900 leading-tight mt-0.5">
+                    <div className="print-safe-text text-[11px] font-extrabold text-slate-900 leading-tight mt-0.5">
                       {headline || 'Thank You for Shopping With Us!'}
                     </div>
-                    <p className="text-[9px] text-slate-600 leading-tight mt-1 line-clamp-2">
+                    <p className="print-safe-text text-[9px] text-slate-600 leading-tight mt-1 line-clamp-2">
                       {subtext}
                     </p>
                     <div className="text-[9px] font-extrabold text-emerald-700 mt-1">
@@ -535,7 +526,7 @@ export default function ThermalQrStudio() {
                     </div>
                   </div>
 
-                  <div className="w-16 h-16 bg-white p-1 rounded-lg border border-purple-200 shrink-0 flex items-center justify-center">
+                  <div className="print-safe-white w-16 h-16 p-1 rounded-lg border border-purple-200 shrink-0 flex items-center justify-center">
                     {liveQrDataUrl ? (
                       <img
                         src={liveQrDataUrl}
