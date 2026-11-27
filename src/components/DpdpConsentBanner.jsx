@@ -34,7 +34,7 @@ export default function DpdpConsentBanner({ onConsentUpdated }) {
   if (!visible) return null;
 
   return (
-    <div className="fixed bottom-4 left-3 right-3 md:left-auto md:right-6 md:max-w-lg z-50 animate-fade-up">
+    <div className="fixed bottom-16 sm:bottom-4 left-3 right-3 md:left-6 md:right-auto md:max-w-lg z-40 animate-fade-up">
       <div className="bg-white/95 backdrop-blur-md border-2 border-purple-200 rounded-2xl shadow-saas-lg p-4 sm:p-5">
         <div className="flex items-start gap-3">
           <div className="w-10 h-10 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center shrink-0 mt-0.5">
@@ -43,7 +43,7 @@ export default function DpdpConsentBanner({ onConsentUpdated }) {
 
           <div className="flex-1 min-w-0">
             <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-purple-700 bg-purple-50 px-2.5 py-0.5 rounded-full border border-purple-200">
+              <span className="inline-flex items-center gap-1.5 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-purple-700 bg-purple-50 px-2.5 py-0.5 rounded-full border border-purple-200">
                 <Lock className="w-3 h-3" /> India DPDP Act 2023 Compliant
               </span>
               <button
@@ -60,7 +60,7 @@ export default function DpdpConsentBanner({ onConsentUpdated }) {
               Your Privacy &amp; Browser-RAM Security Control
             </h3>
             <p className="text-xs text-slate-600 leading-relaxed mt-1">
-              All label croppers, PDFs &amp; GSTR-1 scans run 100% inside your device RAM. With your consent, we log anonymous referral source (Facebook, WhatsApp, Instagram, Search) and bot/VPN security checks to protect SellGst-Pro.
+              All label croppers, PDFs &amp; GSTR-1/3B scans run 100% inside your device RAM. With your consent, we log anonymous referral source (Facebook, WhatsApp, Instagram, Search) and bot/VPN security checks to protect SellGst-Pro.
             </p>
 
             <div className="flex flex-wrap items-center gap-2.5 mt-3.5">
