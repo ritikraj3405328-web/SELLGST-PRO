@@ -9,6 +9,7 @@ import {
   deleteDoc,
   collection,
   getDocs,
+  onSnapshot,
   query,
   orderBy,
   limit,
@@ -197,9 +198,6 @@ export function evaluatePlanLockStatus(sellerProfile) {
   };
 }
 
-/**
- * Fetch & Save Live System Config (Support WhatsApp, Admin Email, UPI ID)
- */
 export async function fetchLiveSystemConfig() {
   if (isFirebaseConfigured && db) {
     try {
@@ -210,7 +208,7 @@ export async function fetchLiveSystemConfig() {
         return merged;
       }
     } catch {
-      // Fallback to local/default
+      // Fallback
     }
   }
   try {
@@ -290,11 +288,33 @@ export async function getSellerProfile(userId) {
         return data;
       }
     } catch {
-      // Fallback to local cache
+      // Fallback
     }
   }
 
   return localMap[cleanId] || null;
+}
+
+/**
+ * Real-Time Seller Profile Listener (Unlocks User Dashboard instantly when Admin approves!)
+ */
+export function subscribeToSellerProfile(userId, onUpdate) {
+  const cleanId = String(userId || '').trim();
+  if (!cleanId || !isFirebaseConfigured || !db) return () => {};
+
+  return onSnapshot(
+    doc(db, 'sellers', cleanId),
+    (snap) => {
+      if (snap.exists()) {
+        const data = snap.data();
+        const localMap = JSON.parse(localStorage.getItem(LOCAL_SELLERS_KEY) || '{}');
+        localMap[cleanId] = data;
+        localStorage.setItem(LOCAL_SELLERS_KEY, JSON.stringify(localMap));
+        if (onUpdate) onUpdate(data);
+      }
+    },
+    () => {}
+  );
 }
 
 /**
@@ -319,7 +339,7 @@ export async function deleteSellerAccount(userId, email) {
 }
 
 /**
- * Manual UPI Payment Request Submission & Admin Approve / Reject
+ * Submit Manual UPI Payment Request with Strict Duplicate UTR Blocker
  */
 export async function submitManualPaymentRequest({
   userId,
@@ -332,13 +352,37 @@ export async function submitManualPaymentRequest({
   durationDays,
   utrNumber,
 }) {
-  const cleanUtr = String(utrNumber || '').trim().toUpperCase();
+  const cleanUtr = String(utrNumber || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (cleanUtr.length < 6) {
     throw new Error('Please enter a valid 12-digit UPI UTR / Reference Number.');
   }
 
+  // 1. Check local cache first for duplicate UTR
+  const existing = JSON.parse(localStorage.getItem(LOCAL_PAYMENT_REQS_KEY) || '[]');
+  const dupLocal = existing.find((r) => String(r.utrNumber || '').toUpperCase() === cleanUtr);
+  if (dupLocal) {
+    throw new Error(
+      `This UTR (${cleanUtr}) has already been submitted (${dupLocal.status.toUpperCase()}). Please wait for Admin verification.`
+    );
+  }
+
+  // 2. Check Firestore directly by UTR document ID so the same UTR can NEVER be submitted twice
+  if (isFirebaseConfigured && db) {
+    try {
+      const existingSnap = await getDoc(doc(db, 'payment_requests', cleanUtr));
+      if (existingSnap.exists()) {
+        const prevStatus = existingSnap.data()?.status || 'pending';
+        throw new Error(
+          `This UTR (${cleanUtr}) is already submitted and currently "${prevStatus.toUpperCase()}". Duplicate UTR is not allowed.`
+        );
+      }
+    } catch (err) {
+      if (err?.message?.includes('already submitted')) throw err;
+    }
+  }
+
   const reqRecord = {
-    id: `pay_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    id: cleanUtr,
     userId: String(userId || ''),
     name: String(name || 'Seller'),
     email: String(email || '').trim().toLowerCase(),
@@ -352,20 +396,20 @@ export async function submitManualPaymentRequest({
     createdAtMs: Date.now(),
   };
 
-  const existing = JSON.parse(localStorage.getItem(LOCAL_PAYMENT_REQS_KEY) || '[]');
-  localStorage.setItem(LOCAL_PAYMENT_REQS_KEY, JSON.stringify([reqRecord, ...existing]));
-
   if (isFirebaseConfigured && db) {
-    await setDoc(doc(db, 'payment_requests', reqRecord.id), {
+    await setDoc(doc(db, 'payment_requests', cleanUtr), {
       ...reqRecord,
       createdAt: serverTimestamp(),
     });
   }
 
+  localStorage.setItem(LOCAL_PAYMENT_REQS_KEY, JSON.stringify([reqRecord, ...existing]));
+
   await upsertSellerProfile(userId, {
     paymentPending: true,
     pendingPlanName: planName,
     pendingUtr: cleanUtr,
+    lastApprovalNotice: '',
   });
 
   return reqRecord;
@@ -394,34 +438,90 @@ export async function fetchPaymentRequestsForAdmin() {
       localStorage.setItem(LOCAL_PAYMENT_REQS_KEY, JSON.stringify(merged));
       return merged;
     } catch {
-      // Fallback to local
+      // Fallback
     }
   }
 
   return localReqs;
 }
 
+/**
+ * Real-Time Payment Requests Listener for Admin Panel (Fires Instant Push Notification on New Request!)
+ */
+export function subscribeToPaymentRequestsForAdmin(onUpdate) {
+  if (!isFirebaseConfigured || !db) return () => {};
+  const q = query(collection(db, 'payment_requests'), orderBy('createdAtMs', 'desc'), limit(100));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = [];
+      snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
+      localStorage.setItem(LOCAL_PAYMENT_REQS_KEY, JSON.stringify(list));
+      if (onUpdate) onUpdate(list);
+    },
+    () => {}
+  );
+}
+
+/**
+ * Approve or Reject Payment Request (Writes directly to Firestore Sellers + Payment Requests)
+ */
 export async function processPaymentApproval(paymentReq, approve = true) {
   const nextStatus = approve ? 'approved' : 'rejected';
   const now = Date.now();
   const days = Number(paymentReq.durationDays) || 30;
   const expiryMs = now + days * 24 * 60 * 60 * 1000;
-
-  const localReqs = JSON.parse(localStorage.getItem(LOCAL_PAYMENT_REQS_KEY) || '[]');
-  const updatedReqs = localReqs.map((r) =>
-    r.id === paymentReq.id ? { ...r, status: nextStatus, reviewedAtMs: now } : r
-  );
-  localStorage.setItem(LOCAL_PAYMENT_REQS_KEY, JSON.stringify(updatedReqs));
+  const docKey = paymentReq.id || paymentReq.utrNumber;
 
   if (isFirebaseConfigured && db) {
     await setDoc(
-      doc(db, 'payment_requests', paymentReq.id),
+      doc(db, 'payment_requests', docKey),
       { status: nextStatus, reviewedAtMs: now, reviewedAt: serverTimestamp() },
       { merge: true }
     );
+
+    if (approve && paymentReq.userId) {
+      await setDoc(
+        doc(db, 'sellers', paymentReq.userId),
+        {
+          userId: paymentReq.userId,
+          planId: paymentReq.planId,
+          planName: paymentReq.planName,
+          planStartMs: now,
+          planExpiryMs: expiryMs,
+          planLocked: false,
+          lockEmailSent: false,
+          paymentPending: false,
+          approvedUtr: paymentReq.utrNumber,
+          lastApprovalNotice: `${paymentReq.planName} (₹${paymentReq.amount}) Approved! Valid for ${days} days.`,
+          updatedAtMs: now,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+    } else if (paymentReq.userId) {
+      await setDoc(
+        doc(db, 'sellers', paymentReq.userId),
+        {
+          userId: paymentReq.userId,
+          paymentPending: false,
+          rejectedUtr: paymentReq.utrNumber,
+          lastApprovalNotice: `UTR ${paymentReq.utrNumber} was rejected. Please verify UTR or contact WhatsApp support.`,
+          updatedAtMs: now,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+    }
   }
 
-  if (approve) {
+  const localReqs = JSON.parse(localStorage.getItem(LOCAL_PAYMENT_REQS_KEY) || '[]');
+  const updatedReqs = localReqs.map((r) =>
+    r.id === docKey ? { ...r, status: nextStatus, reviewedAtMs: now } : r
+  );
+  localStorage.setItem(LOCAL_PAYMENT_REQS_KEY, JSON.stringify(updatedReqs));
+
+  if (approve && paymentReq.userId) {
     await upsertSellerProfile(paymentReq.userId, {
       planId: paymentReq.planId,
       planName: paymentReq.planName,
@@ -431,11 +531,13 @@ export async function processPaymentApproval(paymentReq, approve = true) {
       lockEmailSent: false,
       paymentPending: false,
       approvedUtr: paymentReq.utrNumber,
+      lastApprovalNotice: `${paymentReq.planName} (₹${paymentReq.amount}) Approved! Valid for ${days} days.`,
     });
-  } else {
+  } else if (paymentReq.userId) {
     await upsertSellerProfile(paymentReq.userId, {
       paymentPending: false,
       rejectedUtr: paymentReq.utrNumber,
+      lastApprovalNotice: `UTR ${paymentReq.utrNumber} was rejected. Please verify UTR or contact WhatsApp support.`,
     });
   }
 
@@ -452,7 +554,7 @@ export async function fetchLivePricing() {
         return plans;
       }
     } catch {
-      // Fallback to local/default
+      // Fallback
     }
   }
 
@@ -567,10 +669,6 @@ export async function fetchTrafficLogsForAdmin() {
   return localLogs.sort((a, b) => (Number(b.timestampMs) || 0) - (Number(a.timestampMs) || 0));
 }
 
-/**
- * Connect Firebase Auth Session silently when Master Admin unlocks panel
- * so Firestore Rules (`isMasterAdmin()`) grant full database read/write access.
- */
 export async function ensureFirebaseAdminSession(email, password) {
   if (!isFirebaseConfigured || !auth || !email || !password) return false;
   try {
@@ -600,9 +698,6 @@ export async function signInFirebaseAdminWithDetails(email, password) {
   }
 }
 
-/**
- * Dispatch Colorful HTML Email via Secured Google Apps Script Web App
- */
 export async function dispatchColorfulEmail({ to, subject, type, htmlBody, meta = {} }) {
   const sentAtMs = Math.floor(Date.now());
   const record = {
