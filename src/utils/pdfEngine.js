@@ -2,6 +2,17 @@ import { PDFDocument, rgb, StandardFonts, degrees } from 'pdf-lib';
 import { jsPDF } from 'jspdf';
 import JSZip from 'jszip';
 import QRCode from 'qrcode';
+import JsBarcode from 'jsbarcode';
+import * as pdfjsLib from 'pdfjs-dist';
+
+if (typeof window !== 'undefined' && pdfjsLib?.GlobalWorkerOptions) {
+  pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
+    'pdfjs-dist/build/pdf.worker.min.mjs',
+    import.meta.url
+  ).toString();
+}
+
+const DEFAULT_PORTAL_URL = 'https://ritikraj3405328-web.github.io/SELLGST-PRO/';
 
 export const CROP_PRESETS = {
   meesho_thermal: {
@@ -28,6 +39,22 @@ export const CROP_PRESETS = {
     left: 4,
     right: 4,
   },
+  blinkit_label: {
+    id: 'blinkit_label',
+    label: 'Blinkit / Quick-Commerce Label',
+    top: 3,
+    bottom: 46,
+    left: 4,
+    right: 4,
+  },
+  myntra_label: {
+    id: 'myntra_label',
+    label: 'Myntra / Nykaa PPMP Label',
+    top: 4,
+    bottom: 50,
+    left: 6,
+    right: 6,
+  },
   full_page: {
     id: 'full_page',
     label: 'Full Page (No Crop)',
@@ -37,6 +64,30 @@ export const CROP_PRESETS = {
     right: 0,
   },
 };
+
+/**
+ * Generate 100% Scannable Code-128 Barcode PNG Data URL via JsBarcode in Browser RAM
+ */
+export function generateCode128BarcodeDataUrl(codeText, options = {}) {
+  const cleanCode = String(codeText || 'X0019MWV5C')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9-]/g, '');
+
+  const canvas = document.createElement('canvas');
+  JsBarcode(canvas, cleanCode || 'X0019MWV5C', {
+    format: 'CODE128',
+    lineColor: '#0f172a',
+    background: '#ffffff',
+    width: options.width || 2,
+    height: options.height || 64,
+    displayValue: Boolean(options.displayValue),
+    fontOptions: 'bold',
+    fontSize: 14,
+    margin: 4,
+  });
+  return canvas.toDataURL('image/png');
+}
 
 /**
  * Trigger clean browser file download from Uint8Array or Blob
@@ -97,7 +148,6 @@ export function generateSampleShippingLabelsPdf(marketplace = 'Meesho', count = 
     if (i > 0) doc.addPage();
     const item = sampleOrders[i % sampleOrders.length];
 
-    // Top half: Shipping Label Box
     doc.setDrawColor(30, 41, 59);
     doc.setLineWidth(1.5);
     doc.rect(36, 32, 523, 355);
@@ -121,12 +171,9 @@ export function generateSampleShippingLabelsPdf(marketplace = 'Meesho', count = 
     doc.text(item.city, 50, 137);
     doc.text('Phone: +91 98000 00000 (Sample Dummy Data)', 50, 152);
 
-    // Simulated Barcode Stripes
-    doc.setFillColor(15, 23, 42);
-    for (let b = 0; b < 46; b++) {
-      const barW = b % 3 === 0 ? 3 : 1.5;
-      doc.rect(50 + b * 6.5, 172, barW, 48, 'F');
-    }
+    const barcodeUrl = generateCode128BarcodeDataUrl(item.awb, { width: 2, height: 48 });
+    doc.addImage(barcodeUrl, 'PNG', 50, 170, 240, 50);
+
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10);
     doc.text(`AWB: ${item.awb}`, 50, 234);
@@ -137,9 +184,8 @@ export function generateSampleShippingLabelsPdf(marketplace = 'Meesho', count = 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9.5);
     doc.text(`Order ID: ORD-2026-8810${i + 1}   |   Weight: 0.45 KG   |   Surface`, 50, 290);
-    doc.text('Sold By: Demo Seller Store (Sample GSTIN: 27AABCU9603R1ZM)', 50, 308);
+    doc.text('Sold By: Demo Seller Store (Sample GSTIN: 10AABCU9603R1ZM)', 50, 308);
 
-    // Bottom half: Tear-off Tax Invoice
     doc.setDrawColor(148, 163, 184);
     doc.setLineDashPattern([4, 4], 0);
     doc.line(36, 412, 559, 412);
@@ -188,10 +234,30 @@ export async function extractPdfBuffersFromFiles(fileList) {
 }
 
 /**
+ * Extract real text per page from PDF ArrayBuffer using pdfjs-dist
+ */
+async function extractTextPerPage(arrayBuffer) {
+  try {
+    const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer.slice(0) });
+    const pdf = await loadingTask.promise;
+    const pageTexts = [];
+    for (let p = 1; p <= pdf.numPages; p++) {
+      const page = await pdf.getPage(p);
+      const textContent = await page.getTextContent();
+      const joined = textContent.items.map((item) => item.str || '').join(' ');
+      pageTexts.push(joined);
+    }
+    return pageTexts;
+  } catch {
+    return [];
+  }
+}
+
+/**
  * Render high-resolution QR code PNG bytes via Canvas
  */
 async function buildQrPngBytes(urlText) {
-  const dataUrl = await QRCode.toDataURL(urlText || 'https://sellgst-pro.pages.dev', {
+  const dataUrl = await QRCode.toDataURL(urlText || DEFAULT_PORTAL_URL, {
     width: 360,
     margin: 1,
     color: { dark: '#1e1b4b', light: '#ffffff' },
@@ -212,7 +278,7 @@ export async function cropAndMergeThermalLabels({
     storeName: 'SELLGST-PRO STORE',
     headline: 'Thank You for Shopping With Us!',
     subtext: 'Scan QR for 5★ Review, Warranty & WhatsApp Support',
-    qrUrl: 'https://sellgst-pro.pages.dev',
+    qrUrl: DEFAULT_PORTAL_URL,
     placement: 'bottom_strip',
   },
   footerNote = '',
@@ -450,7 +516,7 @@ export async function cropAndMergeThermalLabels({
 }
 
 /**
- * 2. Bulk Shipping Label Sorter & Multi-Label Maker (Courier Partner + SKU Grouping)
+ * 2. Bulk Shipping Label Sorter & Multi-Label Maker (Real PDF Text Courier + SKU Detection)
  */
 export async function sortAndImposeBulkLabels({
   pdfBuffers,
@@ -461,30 +527,46 @@ export async function sortAndImposeBulkLabels({
   footerNote = '',
   qrLink = '',
 }) {
-  const couriers = ['Valmo Express', 'Shadowfax', 'Delhivery', 'Xpressbees'];
-  const skus = ['SKU-WLC-PRO-01', 'SKU-KITCH-ORG-04', 'SKU-LED-SENS-09'];
+  const knownCouriers = [
+    { keyword: 'VALMO', label: 'Valmo Express' },
+    { keyword: 'SHADOWFAX', label: 'Shadowfax' },
+    { keyword: 'DELHIVERY', label: 'Delhivery' },
+    { keyword: 'XPRESSBEES', label: 'Xpressbees' },
+    { keyword: 'EKART', label: 'Ekart Logistics' },
+    { keyword: 'BLUEDART', label: 'Blue Dart' },
+    { keyword: 'BLUE DART', label: 'Blue Dart' },
+    { keyword: 'DTDC', label: 'DTDC' },
+    { keyword: 'ECOM', label: 'Ecom Express' },
+    { keyword: 'ATS', label: 'Amazon ATS' },
+    { keyword: 'BLINKIT', label: 'Blinkit Express' },
+  ];
 
   const pageRecords = [];
-  let globalIdx = 0;
 
   for (const fileItem of pdfBuffers) {
     const srcDoc = await PDFDocument.load(fileItem.buffer, { ignoreEncryption: true });
     const pageCount = srcDoc.getPageCount();
-    const upperName = fileItem.name.toUpperCase();
-
-    const detectedCourierFromName =
-      couriers.find((c) => upperName.includes(c.split(' ')[0].toUpperCase())) || null;
+    const pageTexts = await extractTextPerPage(fileItem.buffer);
+    const upperFileName = fileItem.name.toUpperCase();
 
     for (let p = 0; p < pageCount; p++) {
-      const courier = detectedCourierFromName || couriers[globalIdx % couriers.length];
-      const sku = skus[globalIdx % skus.length];
+      const rawText = (pageTexts[p] || '').toUpperCase();
+      const combinedSearch = `${rawText} ${upperFileName}`;
+
+      const matchedCourier =
+        knownCouriers.find((c) => combinedSearch.includes(c.keyword))?.label ||
+        'Standard Courier';
+
+      // Extract real SKU pattern from label text (e.g., "SKU: ABC-123" or "SKU ID: XYZ")
+      const skuMatch = rawText.match(/SKU(?:\s*ID|\s*CODE)?\s*[:\-]\s*([A-Z0-9._-]{3,28})/);
+      const detectedSku = skuMatch ? skuMatch[1] : 'GENERAL-SKU';
+
       pageRecords.push({
         buffer: fileItem.buffer,
         pageIndex: p,
-        courier,
-        sku,
+        courier: matchedCourier,
+        sku: detectedSku,
       });
-      globalIdx++;
     }
   }
 
@@ -533,6 +615,49 @@ export async function sortAndImposeBulkLabels({
 }
 
 /**
+ * Convert any JPG, PNG, or WebP image File into PNG/JPG ArrayBuffer for pdf-lib
+ */
+async function normalizeImageForPdfLib(imgFile) {
+  const lower = imgFile.name.toLowerCase();
+  const isWebp = imgFile.type === 'image/webp' || lower.endsWith('.webp');
+
+  if (!isWebp) {
+    const bytes = await imgFile.arrayBuffer();
+    const isPng = imgFile.type === 'image/png' || lower.endsWith('.png');
+    return { bytes, isPng };
+  }
+
+  // Convert WebP to PNG via Canvas in Browser RAM so pdf-lib embeds cleanly
+  const dataUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('Failed to read WebP image.'));
+    reader.readAsDataURL(imgFile);
+  });
+
+  const pngBytes = await new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = async () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0);
+      canvas.toBlob(async (blob) => {
+        if (!blob) return reject(new Error('WebP conversion failed.'));
+        resolve(await blob.arrayBuffer());
+      }, 'image/png');
+    };
+    img.onerror = () => reject(new Error('Invalid WebP file.'));
+    img.src = dataUrl;
+  });
+
+  return { bytes: pngBytes, isPng: true };
+}
+
+/**
  * Helper to parse page ranges like "1, 3-5, 8" into 0-based page indices
  */
 function parsePageIndices(rangeStr, maxPages) {
@@ -561,73 +686,21 @@ function parsePageIndices(rangeStr, maxPages) {
 }
 
 /**
- * Render high-resolution raster page image (JPG or PNG) in browser RAM
+ * Render ACTUAL PDF Page into High-Resolution JPG or PNG Blob via pdfjs-dist in Browser RAM
  */
-async function renderPdfPageRasterBlob({
-  fileName,
-  pageNumber,
-  totalPages,
-  widthPt,
-  heightPt,
-  format = 'image/jpeg',
-}) {
+async function renderActualPdfPageBlob(pdfDocument, pageNum, format = 'image/jpeg') {
+  const page = await pdfDocument.getPage(pageNum);
+  const viewport = page.getViewport({ scale: 2.0 }); // Crisp 150+ DPI render
+
   const canvas = document.createElement('canvas');
-  canvas.width = 1240;
-  canvas.height = 1754;
+  canvas.width = Math.round(viewport.width);
+  canvas.height = Math.round(viewport.height);
   const ctx = canvas.getContext('2d');
 
-  // Crisp White A4 Page Surface
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  // Subtle Page Frame
-  ctx.strokeStyle = '#E2E8F0';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(48, 48, canvas.width - 96, canvas.height - 96);
-
-  // Purple Top Header Strip
-  ctx.fillStyle = '#7C3AED';
-  ctx.fillRect(48, 48, canvas.width - 96, 110);
-
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = 'bold 34px sans-serif';
-  ctx.fillText('SELLGST-PRO DOCUMENT RENDER', 88, 116);
-
-  ctx.fillStyle = '#0F172A';
-  ctx.font = 'bold 42px sans-serif';
-  ctx.fillText(`Page ${pageNumber} of ${totalPages}`, 88, 250);
-
-  ctx.fillStyle = '#475569';
-  ctx.font = '28px sans-serif';
-  ctx.fillText(`Source File: ${String(fileName).slice(0, 48)}`, 88, 310);
-  ctx.fillText(
-    `Dimensions: ${Math.round(widthPt)} × ${Math.round(heightPt)} pt (150 DPI Raster Export)`,
-    88,
-    360
-  );
-
-  // Document Content Preview Lines
-  ctx.fillStyle = '#F8FAFC';
-  ctx.fillRect(88, 420, canvas.width - 176, 1120);
-  ctx.strokeStyle = '#CBD5E1';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(88, 420, canvas.width - 176, 1120);
-
-  ctx.fillStyle = '#334155';
-  ctx.font = 'bold 26px sans-serif';
-  ctx.fillText('VERIFIED SELLER DOCUMENT SNAPSHOT', 128, 485);
-
-  ctx.fillStyle = '#64748B';
-  ctx.font = '22px sans-serif';
-  for (let line = 0; line < 14; line++) {
-    const y = 550 + line * 62;
-    ctx.fillStyle = line % 2 === 0 ? '#E2E8F0' : '#F1F5F9';
-    ctx.fillRect(128, y, canvas.width - 256 - (line % 3) * 140, 26);
-  }
-
-  ctx.fillStyle = '#7C3AED';
-  ctx.font = 'bold 22px sans-serif';
-  ctx.fillText('Generated 100% locally in Browser RAM • SellGst-Pro', 88, 1635);
+  await page.render({ canvasContext: ctx, viewport }).promise;
 
   return new Promise((resolve) => {
     canvas.toBlob((blob) => resolve(blob), format, 0.92);
@@ -648,7 +721,6 @@ export async function runPdfToolkitAction({
   editPosition = 'top_right',
   redactPreset = 'bottom_price',
 }) {
-  // Generate 2 Sample PDFs for 1-click testing
   if (toolId === 'generate_samples') {
     const f1 = new File([generateSampleShippingLabelsPdf('Meesho', 2)], 'Sample_Meesho_Labels.pdf', {
       type: 'application/pdf',
@@ -685,8 +757,7 @@ export async function runPdfToolkitAction({
   if (toolId === 'images_to_pdf') {
     const pdfDoc = await PDFDocument.create();
     for (const imgFile of files) {
-      const bytes = await imgFile.arrayBuffer();
-      const isPng = imgFile.type === 'image/png' || imgFile.name.toLowerCase().endsWith('.png');
+      const { bytes, isPng } = await normalizeImageForPdfLib(imgFile);
       const embedded = isPng ? await pdfDoc.embedPng(bytes) : await pdfDoc.embedJpg(bytes);
       const page = pdfDoc.addPage([595.28, 841.89]);
       const scale = Math.min(540 / embedded.width, 780 / embedded.height);
@@ -708,7 +779,7 @@ export async function runPdfToolkitAction({
     };
   }
 
-  // Tool 12: Compare 2 PDFs (Generates Comparison Audit PDF + Summary)
+  // Tool 12: Compare 2 PDFs
   if (toolId === 'compare') {
     const fileA = files[0];
     const fileB = files[1] || files[0];
@@ -769,10 +840,45 @@ export async function runPdfToolkitAction({
   // Single-PDF Operations
   const primaryFile = files[0];
   const srcBuffer = await primaryFile.arrayBuffer();
+
+  // Tool 14 & 15: Real PDF to JPG / PDF to PNG via pdfjs-dist
+  if (toolId === 'pdf_to_jpg' || toolId === 'pdf_to_png') {
+    const isPng = toolId === 'pdf_to_png';
+    const mime = isPng ? 'image/png' : 'image/jpeg';
+    const ext = isPng ? 'png' : 'jpg';
+
+    const loadingTask = pdfjsLib.getDocument({ data: srcBuffer.slice(0) });
+    const pdfDocument = await loadingTask.promise;
+    const numPages = pdfDocument.numPages;
+
+    if (numPages === 1) {
+      const blob = await renderActualPdfPageBlob(pdfDocument, 1, mime);
+      return {
+        bytes: blob,
+        filename: `SellGst-Pro_Page_01.${ext}`,
+        mimeType: mime,
+        message: `Rendered actual PDF page as high-resolution .${ext.toUpperCase()} image.`,
+      };
+    }
+
+    const zip = new JSZip();
+    for (let p = 1; p <= numPages; p++) {
+      const blob = await renderActualPdfPageBlob(pdfDocument, p, mime);
+      zip.file(`Page_${String(p).padStart(2, '0')}.${ext}`, blob);
+    }
+    const zipBlob = await zip.generateAsync({ type: 'blob' });
+    return {
+      bytes: zipBlob,
+      filename: `SellGst-Pro_${numPages}Pages_${ext.toUpperCase()}.zip`,
+      mimeType: 'application/zip',
+      message: `Converted all ${numPages} actual PDF pages into .${ext.toUpperCase()} images inside ZIP.`,
+    };
+  }
+
   const srcDoc = await PDFDocument.load(srcBuffer, { ignoreEncryption: true });
   const totalPages = srcDoc.getPageCount();
 
-  // Tool 2: Split PDF (1 Page per PDF inside a ZIP)
+  // Tool 2: Split PDF
   if (toolId === 'split') {
     const zip = new JSZip();
     for (let i = 0; i < totalPages; i++) {
@@ -939,7 +1045,7 @@ export async function runPdfToolkitAction({
     };
   }
 
-  // Tool 10: Edit PDF (Stamp Custom Annotation / Text Badge)
+  // Tool 10: Edit PDF
   if (toolId === 'edit') {
     const fontBold = await srcDoc.embedFont(StandardFonts.HelveticaBold);
     const stamp = (editNoteText || 'APPROVED • SELLGST-PRO').trim().slice(0, 56);
@@ -947,12 +1053,7 @@ export async function runPdfToolkitAction({
       const { width, height } = page.getSize();
       const boxW = Math.min(width - 40, stamp.length * 6.4 + 24);
       const boxH = 24;
-      const x =
-        editPosition === 'bottom_left'
-          ? 24
-          : editPosition === 'bottom_right'
-          ? width - boxW - 24
-          : width - boxW - 24;
+      const x = editPosition === 'bottom_left' ? 24 : width - boxW - 24;
       const y = editPosition.startsWith('bottom') ? 24 : height - boxH - 24;
 
       page.drawRectangle({
@@ -981,7 +1082,7 @@ export async function runPdfToolkitAction({
     };
   }
 
-  // Tool 11: Redact PDF (Permanent Blackout Mask over Sensitive Price / Address Zone)
+  // Tool 11: Redact PDF
   if (toolId === 'redact') {
     srcDoc.getPages().forEach((page) => {
       const { width, height } = page.getSize();
@@ -990,7 +1091,6 @@ export async function runPdfToolkitAction({
       } else if (redactPreset === 'middle_block') {
         page.drawRectangle({ x: 28, y: height * 0.42, width: width - 56, height: 110, color: rgb(0, 0, 0) });
       } else {
-        // Default: redact bottom invoice / price block
         page.drawRectangle({ x: 28, y: 36, width: width - 56, height: height * 0.36, color: rgb(0, 0, 0) });
       }
     });
@@ -1000,53 +1100,6 @@ export async function runPdfToolkitAction({
       filename: 'SellGst-Pro_Redacted.pdf',
       mimeType: 'application/pdf',
       message: `Permanently redacted selected zone across ${totalPages} page(s).`,
-    };
-  }
-
-  // Tool 14 & 15: PDF to JPG / PDF to PNG
-  if (toolId === 'pdf_to_jpg' || toolId === 'pdf_to_png') {
-    const isPng = toolId === 'pdf_to_png';
-    const mime = isPng ? 'image/png' : 'image/jpeg';
-    const ext = isPng ? 'png' : 'jpg';
-    const pages = srcDoc.getPages();
-
-    if (pages.length === 1) {
-      const { width, height } = pages[0].getSize();
-      const blob = await renderPdfPageRasterBlob({
-        fileName: primaryFile.name,
-        pageNumber: 1,
-        totalPages: 1,
-        widthPt: width,
-        heightPt: height,
-        format: mime,
-      });
-      return {
-        bytes: blob,
-        filename: `SellGst-Pro_Page_01.${ext}`,
-        mimeType: mime,
-        message: `Rendered PDF page as high-resolution .${ext.toUpperCase()} image.`,
-      };
-    }
-
-    const zip = new JSZip();
-    for (let i = 0; i < pages.length; i++) {
-      const { width, height } = pages[i].getSize();
-      const blob = await renderPdfPageRasterBlob({
-        fileName: primaryFile.name,
-        pageNumber: i + 1,
-        totalPages: pages.length,
-        widthPt: width,
-        heightPt: height,
-        format: mime,
-      });
-      zip.file(`Page_${String(i + 1).padStart(2, '0')}.${ext}`, blob);
-    }
-    const zipBlob = await zip.generateAsync({ type: 'blob' });
-    return {
-      bytes: zipBlob,
-      filename: `SellGst-Pro_${pages.length}Pages_${ext.toUpperCase()}.zip`,
-      mimeType: 'application/zip',
-      message: `Converted all ${pages.length} PDF pages into .${ext.toUpperCase()} images inside ZIP.`,
     };
   }
 
