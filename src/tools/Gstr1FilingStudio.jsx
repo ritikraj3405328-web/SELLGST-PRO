@@ -10,7 +10,6 @@ import {
   ShieldCheck,
   AlertTriangle,
   Lock,
-  Download,
   FileSpreadsheet,
   FileJson,
   Eye,
@@ -23,10 +22,23 @@ import {
   parseSettlementFiles,
   evaluateGstr1Compliance,
   buildGstPortalJson,
+  buildGstr3bPortalJson,
   exportGstr1CaWorkingExcel,
 } from '../utils/gstr1Engine';
 import { triggerBlobDownload } from '../utils/pdfEngine';
 import { evaluatePlanLockStatus } from '../firebase/config';
+
+const SUPPORTED_PORTALS = [
+  'Meesho',
+  'Amazon MTR',
+  'Flipkart B2C',
+  'Blinkit',
+  'Myntra',
+  'Nykaa',
+  'Snapdeal',
+  'FirstCry',
+  'All Portals ZIP',
+];
 
 const MONTHS_LIST = [
   { code: '04', label: 'April' },
@@ -53,7 +65,6 @@ const QUARTERS_LIST = [
 export default function Gstr1FilingStudio({ currentUser, onOpenAuth }) {
   const fileInputRef = useRef(null);
 
-  // Journey Step: 1 (Upload) -> 2 (Sequential Scan) -> 3 (Return Config) -> 4 (Review & Export)
   const [step, setStep] = useState(1);
 
   // Step 1 State
@@ -67,22 +78,31 @@ export default function Gstr1FilingStudio({ currentUser, onOpenAuth }) {
   const [revealedRulesCount, setRevealedRulesCount] = useState(0);
   const [scanCompleted, setScanCompleted] = useState(false);
 
-  // Step 3 Return Configuration State (Dummy Placeholder GSTINs Only)
-  const [frequency, setFrequency] = useState('Monthly'); // 'Monthly' | 'QRMP'
+  // Step 3 Return Configuration State (GSTR-1 + GSTR-3B ITC Inputs)
+  const [frequency, setFrequency] = useState('Monthly');
   const [selectedMonth, setSelectedMonth] = useState('10');
   const [selectedQuarter, setSelectedQuarter] = useState('Q3');
   const [financialYear, setFinancialYear] = useState('2026-27');
-  const [sellerGstin, setSellerGstin] = useState('27AABCU9603R1ZM');
+  const [sellerGstin, setSellerGstin] = useState('10AABCU9603R1ZM');
   const [ecomOperatorGstin, setEcomOperatorGstin] = useState('07AABCM9603R1Z1');
   const [protectNegativeB2cs, setProtectNegativeB2cs] = useState(true);
 
-  // Step 4 Review & Validator Drawer State
+  // GSTR-3B Purchase / COGS ITC & RCM Inputs
+  const [purchaseItcIgst, setPurchaseItcIgst] = useState(8500);
+  const [purchaseItcCgst, setPurchaseItcCgst] = useState(2400);
+  const [purchaseItcSgst, setPurchaseItcSgst] = useState(2400);
+  const [rcmTaxable, setRcmTaxable] = useState(0);
+
+  // Step 4 Review Tab ('gstr1' | 'gstr3b') & Validator Drawer State
+  const [reviewReturnTab, setReviewReturnTab] = useState('gstr1');
   const [showTableValidator, setShowTableValidator] = useState(false);
   const [exportSuccessMsg, setExportSuccessMsg] = useState('');
 
   const lockStatus = currentUser ? evaluatePlanLockStatus(currentUser) : { isLocked: true };
+  const isFreePlanOnly =
+    currentUser && (!currentUser.planId || currentUser.planId === 'free');
+  const canExportFiles = Boolean(currentUser && !lockStatus.isLocked && !isFreePlanOnly);
 
-  // Trigger Sequential 0% -> 100% Rule Scan when entering Step 2
   useEffect(() => {
     if (step !== 2) return;
     setScanProgress(0);
@@ -101,7 +121,7 @@ export default function Gstr1FilingStudio({ currentUser, onOpenAuth }) {
         clearInterval(timer);
         setScanCompleted(true);
       }
-    }, 240);
+    }, 220);
 
     return () => clearInterval(timer);
   }, [step]);
@@ -111,7 +131,7 @@ export default function Gstr1FilingStudio({ currentUser, onOpenAuth }) {
     const sim = generateSimulationDataset(marketplace);
     setDataset(sim);
     setStep1Notice(
-      `Simulation ready for ${marketplace}: ${sim.rows.length} orders loaded (${sim.duplicatesBlocked} duplicate invoices blocked, 1 negative B2CS return state included for protection test).`
+      `Simulation ready for ${marketplace}: ${sim.rows.length} orders loaded (${sim.duplicatesBlocked} duplicate invoices blocked, B2B + Negative B2CS protection + GSTR-3B ITC test included).`
     );
   };
 
@@ -139,7 +159,6 @@ export default function Gstr1FilingStudio({ currentUser, onOpenAuth }) {
     setStep(2);
   };
 
-  // Compute filing period code (e.g., "102026" for Oct 2026)
   const buildReturnConfig = () => {
     const startYear = Number(financialYear.slice(0, 4)) || 2026;
     const periodMonthCode =
@@ -156,52 +175,69 @@ export default function Gstr1FilingStudio({ currentUser, onOpenAuth }) {
       frequency,
       filingPeriodCode: `${periodMonthCode}${calendarYear}`,
       periodLabel,
-      sellerGstin: sellerGstin.trim().toUpperCase() || '27AABCU9603R1ZM',
+      sellerGstin: sellerGstin.trim().toUpperCase() || '10AABCU9603R1ZM',
       ecomOperatorGstin: ecomOperatorGstin.trim().toUpperCase() || '07AABCM9603R1Z1',
       protectNegativeB2cs,
+      purchaseItcIgst,
+      purchaseItcCgst,
+      purchaseItcSgst,
+      rcmTaxable,
     };
   };
 
   const activeConfig = buildReturnConfig();
   const complianceSummary = dataset ? evaluateGstr1Compliance(dataset, activeConfig) : null;
 
-  // Login-Gated Export Handlers
   const ensureAuthorizedForDownload = () => {
     setExportSuccessMsg('');
     if (!currentUser) {
       onOpenAuth(
         'signup',
-        'Verify your email via 6-digit OTP to unlock & download portal-ready GSTR-1 JSON and CA Working Excel.'
+        'Verify your email via 6-digit OTP to unlock & download portal-ready GSTR-1 & GSTR-3B JSON.'
       );
       return false;
     }
-    if (lockStatus.isLocked) {
+    if (lockStatus.isLocked || isFreePlanOnly) {
       setErrorMsg(
-        'Your 30-day cycle has ended and exports are locked (🔒). Renew your plan in Dashboard to unlock downloads.'
+        'Upgrade to Growth (₹199), Scale Pro (₹499), Brand Max (₹999), or Annual (₹8,000) to download portal JSON & CA Excel.'
       );
       return false;
     }
     return true;
   };
 
-  const handleDownloadPortalJson = () => {
+  const handleDownloadGstr1Json = () => {
     if (!complianceSummary || !ensureAuthorizedForDownload()) return;
     const jsonPayload = buildGstPortalJson(complianceSummary, activeConfig);
-    const jsonString = JSON.stringify(jsonPayload, null, 2);
     triggerBlobDownload(
-      jsonString,
+      JSON.stringify(jsonPayload, null, 2),
       `SellGst-Pro_GSTR1_${activeConfig.sellerGstin}_${activeConfig.filingPeriodCode}.json`,
       'application/json'
     );
     setExportSuccessMsg(
-      `Downloaded GST Portal v3.1.4 JSON (${activeConfig.filingPeriodCode}) — ready for offline/online upload!`
+      `Downloaded GST Portal v3.1.4 GSTR-1 JSON (${activeConfig.filingPeriodCode}) with Table 4A B2B, Table 7 B2CS & Table 12 HSN!`
+    );
+  };
+
+  const handleDownloadGstr3bJson = () => {
+    if (!complianceSummary || !ensureAuthorizedForDownload()) return;
+    const jsonPayload = buildGstr3bPortalJson(complianceSummary, activeConfig);
+    triggerBlobDownload(
+      JSON.stringify(jsonPayload, null, 2),
+      `SellGst-Pro_GSTR3B_${activeConfig.sellerGstin}_${activeConfig.filingPeriodCode}.json`,
+      'application/json'
+    );
+    setExportSuccessMsg(
+      `Downloaded GSTR-3B JSON Summary (${activeConfig.filingPeriodCode}) with Table 3.1 Liability, Table 4 ITC & Table 6.1 Cash Challan!`
     );
   };
 
   const handleDownloadCaExcel = async () => {
     if (!complianceSummary || !ensureAuthorizedForDownload()) return;
     await exportGstr1CaWorkingExcel(complianceSummary, activeConfig);
-    setExportSuccessMsg('Downloaded colorful CA Working Excel (.XLSX) with Table 7 & Table 12 sheets!');
+    setExportSuccessMsg(
+      'Downloaded 4-Tab Colored CA Working Excel (.XLSX) covering both GSTR-1 and GSTR-3B!'
+    );
   };
 
   const formatINR = (val) =>
@@ -211,29 +247,29 @@ export default function Gstr1FilingStudio({ currentUser, onOpenAuth }) {
     })}`;
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <div className="max-w-5xl mx-auto px-3 sm:px-6 lg:px-8 py-8 w-full">
       {/* Top Studio Header */}
       <div className="mb-6">
         <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-100 text-purple-700 text-[11px] font-extrabold uppercase tracking-wider mb-2">
-          100% IN RAM • 20+ GST COMPLIANCE RULES • NEGATIVE B2CS GUARD
+          100% IN RAM • GSTR-1 + GSTR-3B DUAL RETURN • ALL 8+ MARKETPLACES
         </div>
         <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900 flex items-center gap-2.5">
           <span className="w-9 h-9 rounded-xl bg-purple-600 text-white flex items-center justify-center shrink-0">
             <FileCheck2 className="w-5 h-5" />
           </span>
-          4-Step GSTR-1 Filing Studio
+          4-Step GSTR-1 &amp; GSTR-3B Filing Studio
         </h1>
         <p className="text-xs sm:text-sm text-slate-600 mt-1.5">
-          Convert Meesho, Amazon MTR &amp; Flipkart B2C reports into GST Portal-ready JSON with automated Negative B2CS State Protection.
+          Convert Meesho, Amazon MTR, Flipkart, Blinkit &amp; Myntra reports into GST Portal-ready GSTR-1 JSON, GSTR-3B ITC Summary &amp; 4-Tab CA Working Excel.
         </p>
       </div>
 
       {/* 4-Step Visual Progress Stepper */}
-      <div className="grid grid-cols-4 gap-2 mb-6">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-6">
         {[
           { num: 1, title: 'Upload Report' },
           { num: 2, title: '20+ Rules Scan' },
-          { num: 3, title: 'Return Config' },
+          { num: 3, title: '1 & 3B Config' },
           { num: 4, title: 'Review & Export' },
         ].map((item) => {
           const isCurrent = step === item.num;
@@ -263,30 +299,28 @@ export default function Gstr1FilingStudio({ currentUser, onOpenAuth }) {
       </div>
 
       {errorMsg && (
-        <div className="mb-4 p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold flex items-center justify-between gap-2">
+        <div className="mb-4 p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
           <span className="flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 shrink-0" />
             {errorMsg}
           </span>
-          {currentUser && lockStatus.isLocked && (
-            <Link to="/dashboard" className="underline font-extrabold text-red-800 shrink-0">
-              Unlock Plan →
-            </Link>
-          )}
+          <Link to="/pricing" className="underline font-extrabold text-red-800 shrink-0">
+            View Plans &amp; Unlock →
+          </Link>
         </div>
       )}
 
       {/* Marked-Box Studio Container */}
-      <div className="studio-workspace p-5 sm:p-7">
+      <div className="studio-workspace p-4 sm:p-7">
         {/* =============================================================== */}
-        {/* STEP 1: UPLOAD SETTLEMENT REPORT (100% IN RAM)                  */}
+        {/* STEP 1: UPLOAD SETTLEMENT REPORT (ALL 8+ PORTALS)               */}
         {/* =============================================================== */}
         {step === 1 && (
           <div className="space-y-5 animate-fade-up">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h2 className="text-base sm:text-lg font-extrabold text-slate-900">
-                  Step 1 — Upload Marketplace GST / TCS Settlement Report
+                  Step 1 — Select Portal &amp; Upload GST / TCS Report
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
                   Multi-month ZIP &amp; Excel auto-merger with duplicate Order ID blocker.
@@ -303,9 +337,9 @@ export default function Gstr1FilingStudio({ currentUser, onOpenAuth }) {
               </button>
             </div>
 
-            {/* Marketplace Tabs */}
-            <div className="grid grid-cols-3 gap-2 p-1.5 rounded-2xl bg-purple-50/80 border border-purple-100">
-              {['Meesho', 'Amazon MTR', 'Flipkart B2C'].map((mp) => (
+            {/* All 8+ Marketplace Pills */}
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+              {SUPPORTED_PORTALS.map((mp) => (
                 <button
                   key={mp}
                   type="button"
@@ -314,10 +348,10 @@ export default function Gstr1FilingStudio({ currentUser, onOpenAuth }) {
                     setDataset(null);
                     setStep1Notice('');
                   }}
-                  className={`py-2.5 px-3 rounded-xl text-xs font-extrabold transition ${
+                  className={`px-3.5 py-2 rounded-xl text-xs font-extrabold shrink-0 transition border ${
                     marketplace === mp
-                      ? 'bg-purple-600 text-white shadow-sm'
-                      : 'text-slate-700 hover:text-purple-700'
+                      ? 'bg-purple-600 border-purple-600 text-white shadow-sm'
+                      : 'bg-purple-50/70 border-purple-100 text-slate-700 hover:text-purple-700'
                   }`}
                 >
                   {mp}
@@ -345,11 +379,10 @@ export default function Gstr1FilingStudio({ currentUser, onOpenAuth }) {
                   : `Tap or Drop ${marketplace} .ZIP, .CSV, or .XLSX Files`}
               </div>
               <p className="text-xs text-slate-500 mt-1">
-                100% Client-Side RAM Processing — Select multiple sales + return sheets together
+                100% Client-Side RAM Processing — Select sales + returns + fee sheets together
               </p>
             </div>
 
-            {/* Cleanly Separated Notification Bar */}
             {step1Notice && (
               <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-start gap-2">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
@@ -357,30 +390,29 @@ export default function Gstr1FilingStudio({ currentUser, onOpenAuth }) {
               </div>
             )}
 
-            {/* Full-Width Enhanced Proceed CTA Button */}
             <button
               type="button"
               onClick={handleProceedToScan}
               className="w-full py-3.5 px-6 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-sm font-extrabold shadow-lg shadow-purple-200 flex items-center justify-center gap-2 transition"
             >
-              <span>Proceed to Scan</span>
+              <span>Proceed to GSTR-1 &amp; 3B Scan</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>
         )}
 
         {/* =============================================================== */}
-        {/* STEP 2: SEQUENTIAL 20+ RULES COMPLIANCE SCAN (0% -> 100%)       */}
+        {/* STEP 2: SEQUENTIAL 20+ RULES COMPLIANCE SCAN                    */}
         {/* =============================================================== */}
         {step === 2 && (
           <div className="space-y-5 animate-fade-up">
             <div className="flex items-center justify-between gap-3">
               <div>
                 <h2 className="text-base sm:text-lg font-extrabold text-slate-900">
-                  Step 2 — Sequential 20+ GST Compliance Rules Scan
+                  Step 2 — Sequential GSTR-1 &amp; GSTR-3B Compliance Rules Scan
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Auditing HSN lengths, state codes, duplicate invoices &amp; negative B2CS states in RAM...
+                  Auditing B2B GSTINs, HSN unit quantities, negative B2CS states &amp; 18% fee ITC in RAM...
                 </p>
               </div>
               <span className="font-display text-xl font-extrabold text-purple-700">
@@ -388,7 +420,6 @@ export default function Gstr1FilingStudio({ currentUser, onOpenAuth }) {
               </span>
             </div>
 
-            {/* Smooth Animated Progress Bar */}
             <div className="w-full h-3 rounded-full bg-purple-100 overflow-hidden">
               <div
                 style={{ width: `${scanProgress}%` }}
@@ -396,7 +427,6 @@ export default function Gstr1FilingStudio({ currentUser, onOpenAuth }) {
               />
             </div>
 
-            {/* Sequential Rule Rows */}
             <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
               {GSTR1_COMPLIANCE_RULES.slice(0, revealedRulesCount).map((rule) => (
                 <div
@@ -436,7 +466,7 @@ export default function Gstr1FilingStudio({ currentUser, onOpenAuth }) {
               >
                 {scanCompleted ? (
                   <>
-                    Configure Return Period <ArrowRight className="w-4 h-4" />
+                    Configure GSTR-1 &amp; 3B <ArrowRight className="w-4 h-4" />
                   </>
                 ) : (
                   <>
@@ -449,20 +479,19 @@ export default function Gstr1FilingStudio({ currentUser, onOpenAuth }) {
         )}
 
         {/* =============================================================== */}
-        {/* STEP 3: RETURN CONFIGURATION (MONTHLY / QRMP + NEGATIVE GUARD)  */}
+        {/* STEP 3: RETURN CONFIGURATION (GSTR-1 + GSTR-3B ITC INPUTS)      */}
         {/* =============================================================== */}
         {step === 3 && (
           <div className="space-y-5 animate-fade-up">
             <div>
               <h2 className="text-base sm:text-lg font-extrabold text-slate-900">
-                Step 3 — Return Filing Configuration &amp; Negative B2CS Protection
+                Step 3 — Return Period, GSTIN &amp; GSTR-3B Purchase ITC Setup
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Choose Monthly or QRMP quarterly cycle and verify placeholder GSTIN metadata.
+                Configure Monthly or QRMP quarterly filing and enter your GSTR-2B Purchase ITC so GSTR-3B calculates exact cash payable.
               </p>
             </div>
 
-            {/* Monthly vs QRMP Toggle */}
             <div className="grid grid-cols-2 gap-2.5 p-1.5 rounded-2xl bg-purple-50 border border-purple-100 max-w-md">
               <button
                 type="button"
@@ -548,7 +577,7 @@ export default function Gstr1FilingStudio({ currentUser, onOpenAuth }) {
                   maxLength={15}
                   value={sellerGstin}
                   onChange={(e) => setSellerGstin(e.target.value.toUpperCase())}
-                  placeholder="27AABCU9603R1ZM"
+                  placeholder="10AABCU9603R1ZM"
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 font-mono text-xs font-bold uppercase outline-none focus:border-purple-500"
                 />
               </div>
@@ -568,6 +597,66 @@ export default function Gstr1FilingStudio({ currentUser, onOpenAuth }) {
               </div>
             </div>
 
+            {/* GSTR-3B Purchase ITC (GSTR-2B) Inputs */}
+            <div className="p-4 rounded-2xl bg-emerald-50/60 border border-emerald-200 space-y-3">
+              <div className="text-xs font-extrabold text-emerald-950">
+                GSTR-3B Table 4 — Eligible Purchase / Stock ITC (from GSTR-2B)
+              </div>
+              <p className="text-[11px] text-emerald-800">
+                Marketplace fee 18% IGST credit is calculated automatically from your report. Add your supplier purchase ITC below:
+              </p>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-700 mb-1">
+                    Purchase IGST (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={purchaseItcIgst}
+                    onChange={(e) => setPurchaseItcIgst(Number(e.target.value) || 0)}
+                    className="w-full px-3 py-2 rounded-xl border border-emerald-200 bg-white text-xs font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-700 mb-1">
+                    Purchase CGST (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={purchaseItcCgst}
+                    onChange={(e) => setPurchaseItcCgst(Number(e.target.value) || 0)}
+                    className="w-full px-3 py-2 rounded-xl border border-emerald-200 bg-white text-xs font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-700 mb-1">
+                    Purchase SGST (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={purchaseItcSgst}
+                    onChange={(e) => setPurchaseItcSgst(Number(e.target.value) || 0)}
+                    className="w-full px-3 py-2 rounded-xl border border-emerald-200 bg-white text-xs font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-700 mb-1">
+                    RCM Freight Taxable (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={rcmTaxable}
+                    onChange={(e) => setRcmTaxable(Number(e.target.value) || 0)}
+                    className="w-full px-3 py-2 rounded-xl border border-emerald-200 bg-white text-xs font-bold"
+                  />
+                </div>
+              </div>
+            </div>
+
             {/* Auto-Protect Negative B2CS States Checkbox */}
             <div className="p-4 rounded-2xl bg-purple-50/70 border border-purple-200">
               <label className="flex items-start gap-3 cursor-pointer">
@@ -580,10 +669,10 @@ export default function Gstr1FilingStudio({ currentUser, onOpenAuth }) {
                 <div>
                   <div className="text-xs font-extrabold text-purple-950 flex items-center gap-1.5">
                     <ShieldCheck className="w-4 h-4 text-purple-600" />
-                    Auto-Protect Negative B2CS States (Recommended)
+                    Auto-Protect Negative B2CS &amp; HSN States (Recommended)
                   </div>
                   <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
-                    Automatically clamps state-level negative Table 7 B2CS net taxable balances to ₹0.00 in the GST Portal JSON so your return is never rejected due to high monthly customer returns.
+                    Clamps state-level negative Table 7 B2CS &amp; Table 12 HSN balances to ₹0.00 so the GST Portal never rejects your JSON upload.
                   </p>
                 </div>
               </label>
@@ -603,35 +692,65 @@ export default function Gstr1FilingStudio({ currentUser, onOpenAuth }) {
                 onClick={() => setStep(4)}
                 className="px-6 py-3 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs sm:text-sm font-extrabold shadow-md inline-flex items-center gap-2 transition"
               >
-                Review GSTR-1 Numbers <ArrowRight className="w-4 h-4" />
+                Review GSTR-1 &amp; GSTR-3B <ArrowRight className="w-4 h-4" />
               </button>
             </div>
           </div>
         )}
 
         {/* =============================================================== */}
-        {/* STEP 4: REVIEW NUMBERS & VERIFIED OTP-GATED EXPORT              */}
+        {/* STEP 4: DUAL GSTR-1 & GSTR-3B REVIEW + PORTAL JSON EXPORTS      */}
         {/* =============================================================== */}
         {step === 4 && complianceSummary && (
           <div className="space-y-6 animate-fade-up">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full mb-1">
-                  <Sparkles className="w-3 h-3" /> Ready for GST Portal • {activeConfig.periodLabel}
+                  <Sparkles className="w-3 h-3" /> Ready for GSTN Portal • {activeConfig.periodLabel}
                 </div>
                 <h2 className="text-base sm:text-lg font-extrabold text-slate-900">
-                  Step 4 — Review GSTR-1 Tables &amp; Verified Export
+                  Step 4 — Review GSTR-1 &amp; GSTR-3B Numbers &amp; Download
                 </h2>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setShowTableValidator((v) => !v)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-purple-200 bg-purple-50 hover:bg-purple-100 text-purple-800 text-xs font-extrabold transition"
-              >
-                <Eye className="w-3.5 h-3.5" />
-                {showTableValidator ? 'Hide Table Validator' : 'Inspect all tables in Validator'}
-              </button>
+              {/* Dual Switcher: GSTR-1 vs GSTR-3B */}
+              <div className="flex items-center gap-2">
+                <div className="inline-flex p-1 rounded-xl bg-slate-100 border border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => setReviewReturnTab('gstr1')}
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition ${
+                      reviewReturnTab === 'gstr1'
+                        ? 'bg-purple-600 text-white shadow-xs'
+                        : 'text-slate-700 hover:text-purple-700'
+                    }`}
+                  >
+                    GSTR-1 Tables
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReviewReturnTab('gstr3b')}
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition ${
+                      reviewReturnTab === 'gstr3b'
+                        ? 'bg-emerald-600 text-white shadow-xs'
+                        : 'text-slate-700 hover:text-emerald-700'
+                    }`}
+                  >
+                    GSTR-3B &amp; ITC
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setShowTableValidator((v) => !v)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-purple-200 bg-purple-50 hover:bg-purple-100 text-purple-800 text-xs font-extrabold transition"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">
+                    {showTableValidator ? 'Hide Tables' : 'Inspect Tables'}
+                  </span>
+                </button>
+              </div>
             </div>
 
             {exportSuccessMsg && (
@@ -641,66 +760,131 @@ export default function Gstr1FilingStudio({ currentUser, onOpenAuth }) {
               </div>
             )}
 
-            {/* 4 Key Summary Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-              <div className="p-4 rounded-2xl bg-purple-600 text-white shadow-sm">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-purple-200">
-                  Net Taxable Value (Table 7 B2CS)
+            {/* VIEW A: GSTR-1 SUMMARY CARDS */}
+            {reviewReturnTab === 'gstr1' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                <div className="p-4 rounded-2xl bg-purple-600 text-white shadow-sm">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-purple-200">
+                    Table 7 B2CS Net Taxable
+                  </div>
+                  <div className="text-xl font-extrabold mt-1">
+                    {formatINR(complianceSummary.netTaxableB2CS)}
+                  </div>
+                  <div className="text-[11px] text-purple-200 mt-0.5">
+                    Table 4A B2B: {formatINR(complianceSummary.netTaxableB2B)}
+                  </div>
                 </div>
-                <div className="text-xl font-extrabold mt-1">
-                  {formatINR(complianceSummary.netTaxableB2CS)}
+
+                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
+                  <div className="text-[10px] font-bold uppercase text-slate-500">
+                    Gross Sales vs Returns
+                  </div>
+                  <div className="text-sm font-extrabold text-emerald-700 mt-1">
+                    +{formatINR(complianceSummary.grossSales)}
+                  </div>
+                  <div className="text-xs font-bold text-red-600 mt-0.5">
+                    -{formatINR(complianceSummary.salesReturns)} returns
+                  </div>
                 </div>
-                <div className="text-[11px] text-purple-200 mt-0.5">
-                  {complianceSummary.totalOrders} orders processed
+
+                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
+                  <div className="text-[10px] font-bold uppercase text-slate-500">
+                    Total Output Tax Split
+                  </div>
+                  <div className="text-xs font-extrabold text-slate-900 mt-1">
+                    IGST: {formatINR(complianceSummary.igstTotal)}
+                  </div>
+                  <div className="text-[11px] font-semibold text-slate-600 mt-0.5">
+                    CGST {formatINR(complianceSummary.cgstTotal)} + SGST{' '}
+                    {formatINR(complianceSummary.sgstTotal)}
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-2xl bg-amber-50/80 border border-amber-200">
+                  <div className="text-[10px] font-bold uppercase text-amber-800">
+                    Negative State Guard
+                  </div>
+                  <div className="text-sm font-extrabold text-amber-900 mt-1">
+                    {complianceSummary.protectNegativeApplied
+                      ? `${complianceSummary.negativeStatesDetected.length} State(s) Protected`
+                      : 'All States Positive'}
+                  </div>
+                  <div className="text-[11px] text-amber-800 mt-0.5 truncate">
+                    {complianceSummary.negativeStatesDetected.join(', ') || 'Zero negative B2CS'}
+                  </div>
                 </div>
               </div>
+            )}
 
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
-                <div className="text-[10px] font-bold uppercase text-slate-500">
-                  Gross Sales vs Returns
-                </div>
-                <div className="text-sm font-extrabold text-emerald-700 mt-1">
-                  +{formatINR(complianceSummary.grossSales)}
-                </div>
-                <div className="text-xs font-bold text-red-600 mt-0.5">
-                  -{formatINR(complianceSummary.salesReturns)} returns
+            {/* VIEW B: GSTR-3B LIABILITY, ELIGIBLE ITC & CASH CHALLAN */}
+            {reviewReturnTab === 'gstr3b' && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                  <div className="p-4 rounded-2xl bg-slate-900 text-white shadow-sm">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-300">
+                      Table 3.1 Total Output Tax
+                    </div>
+                    <div className="text-xl font-extrabold mt-1">
+                      {formatINR(
+                        complianceSummary.igstTotal +
+                          complianceSummary.cgstTotal +
+                          complianceSummary.sgstTotal
+                      )}
+                    </div>
+                    <div className="text-[11px] text-slate-300 mt-0.5">
+                      Taxable: {formatINR(complianceSummary.totalOutwardTaxable)}
+                    </div>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200">
+                    <div className="text-[10px] font-bold uppercase text-emerald-800">
+                      Table 4 Total Eligible ITC
+                    </div>
+                    <div className="text-xl font-extrabold text-emerald-700 mt-1">
+                      {formatINR(complianceSummary.gstr3b.table4Itc.totalEligibleItc)}
+                    </div>
+                    <div className="text-[11px] text-emerald-700 mt-0.5">
+                      Incl. {formatINR(complianceSummary.gstr3b.table4Itc.marketplaceFeeItcIgst)} Fee ITC
+                    </div>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-purple-50 border border-purple-200">
+                    <div className="text-[10px] font-bold uppercase text-purple-800">
+                      ITC Set-Off Utilized
+                    </div>
+                    <div className="text-xl font-extrabold text-purple-700 mt-1">
+                      {formatINR(complianceSummary.gstr3b.table6Payment.totalItcUsed)}
+                    </div>
+                    <div className="text-[11px] text-purple-700 mt-0.5">
+                      Closing ITC: {formatINR(complianceSummary.gstr3b.table6Payment.closingItcBalance)}
+                    </div>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-300">
+                    <div className="text-[10px] font-bold uppercase text-amber-900">
+                      Table 6.1 Net Cash Payable
+                    </div>
+                    <div className="text-xl font-extrabold text-amber-900 mt-1">
+                      {formatINR(complianceSummary.gstr3b.table6Payment.totalCashPayable)}
+                    </div>
+                    <div className="text-[11px] text-amber-800 mt-0.5">
+                      IGST {formatINR(complianceSummary.gstr3b.table6Payment.cashIgst)} • CGST/SGST{' '}
+                      {formatINR(
+                        complianceSummary.gstr3b.table6Payment.cashCgst +
+                          complianceSummary.gstr3b.table6Payment.cashSgst
+                      )}
+                    </div>
+                  </div>
                 </div>
               </div>
+            )}
 
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
-                <div className="text-[10px] font-bold uppercase text-slate-500">
-                  Tax Split (IGST / CGST / SGST)
-                </div>
-                <div className="text-xs font-extrabold text-slate-900 mt-1">
-                  IGST: {formatINR(complianceSummary.igstTotal)}
-                </div>
-                <div className="text-[11px] font-semibold text-slate-600 mt-0.5">
-                  CGST {formatINR(complianceSummary.cgstTotal)} + SGST{' '}
-                  {formatINR(complianceSummary.sgstTotal)}
-                </div>
-              </div>
-
-              <div className="p-4 rounded-2xl bg-amber-50/80 border border-amber-200">
-                <div className="text-[10px] font-bold uppercase text-amber-800">
-                  Negative State Guard
-                </div>
-                <div className="text-sm font-extrabold text-amber-900 mt-1">
-                  {complianceSummary.protectNegativeApplied
-                    ? `${complianceSummary.negativeStatesDetected.length} State(s) Protected`
-                    : 'All States Positive'}
-                </div>
-                <div className="text-[11px] text-amber-800 mt-0.5 truncate">
-                  {complianceSummary.negativeStatesDetected.join(', ') || 'Zero negative B2CS'}
-                </div>
-              </div>
-            </div>
-
-            {/* Expandable Table Validator (Table 7 B2CS & Table 12 HSN) */}
+            {/* Expandable Table Validator (Table 7 B2CS, Table 4A B2B & Table 12 HSN) */}
             {showTableValidator && (
               <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-4 animate-fade-up">
                 <div>
                   <h3 className="text-xs font-extrabold uppercase tracking-wider text-purple-700 mb-2">
-                    Table 7 — B2CS State-Wise Protected Summary
+                    GSTR-1 Table 7 — B2CS State-Wise Protected Summary
                   </h3>
                   <div className="overflow-x-auto bg-white rounded-xl border border-slate-200">
                     <table className="w-full text-left text-xs">
@@ -744,13 +928,14 @@ export default function Gstr1FilingStudio({ currentUser, onOpenAuth }) {
 
                 <div>
                   <h3 className="text-xs font-extrabold uppercase tracking-wider text-purple-700 mb-2">
-                    Table 12 — HSN-Wise Summary
+                    GSTR-1 Table 12 — HSN-Wise Summary (With Unit Qty)
                   </h3>
                   <div className="overflow-x-auto bg-white rounded-xl border border-slate-200">
                     <table className="w-full text-left text-xs">
                       <thead>
                         <tr className="border-b border-slate-200 text-slate-500 text-[10px] uppercase">
                           <th className="py-2 px-3">HSN Code</th>
+                          <th className="py-2 px-3 text-right">Units Qty</th>
                           <th className="py-2 px-3 text-right">GST Rate</th>
                           <th className="py-2 px-3 text-right">Taxable Value</th>
                           <th className="py-2 px-3 text-right">Total Tax</th>
@@ -760,6 +945,7 @@ export default function Gstr1FilingStudio({ currentUser, onOpenAuth }) {
                         {complianceSummary.hsnSummary.map((h) => (
                           <tr key={`${h.hsn}_${h.rate}`}>
                             <td className="py-2 px-3 font-mono font-bold text-slate-900">{h.hsn}</td>
+                            <td className="py-2 px-3 text-right font-semibold">{h.qty}</td>
                             <td className="py-2 px-3 text-right">{h.rate}%</td>
                             <td className="py-2 px-3 text-right font-semibold">
                               {formatINR(h.taxable)}
@@ -776,44 +962,62 @@ export default function Gstr1FilingStudio({ currentUser, onOpenAuth }) {
               </div>
             )}
 
-            {/* Login-Gated Download Section */}
-            <div className="p-5 rounded-2xl bg-purple-50/70 border-2 border-purple-200 space-y-3">
-              {(!currentUser || lockStatus.isLocked) && (
-                <div className="flex items-center gap-2 text-xs font-bold text-purple-900">
-                  <Lock className="w-4 h-4 text-purple-600 shrink-0" />
-                  <span>
+            {/* Login & Plan-Gated Triple Download Section (GSTR-1 JSON + GSTR-3B JSON + 4-Tab Excel) */}
+            <div className="p-5 rounded-2xl bg-purple-50/70 border-2 border-purple-200 space-y-3.5">
+              {!canExportFiles && (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-purple-900">
+                  <span className="flex items-center gap-2">
+                    <Lock className="w-4 h-4 text-purple-600 shrink-0" />
                     {!currentUser
-                      ? 'Login Gate Active: Verify your email via 6-digit OTP to unlock & download GSTR-1 JSON and CA Working Excel.'
-                      : '30-Day Plan Locked: Renew your plan in Dashboard to unlock GSTR-1 JSON & Excel exports.'}
+                      ? 'Login Gate Active: Verify your email via 6-digit OTP to unlock GSTR-1 & GSTR-3B exports.'
+                      : 'Active Paid Plan Required: Upgrade on Pricing page to download Portal JSON & CA Excel.'}
                   </span>
+                  {currentUser && (
+                    <Link to="/pricing" className="underline text-purple-700 font-extrabold">
+                      Upgrade Plan →
+                    </Link>
+                  )}
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <button
                   type="button"
-                  onClick={handleDownloadPortalJson}
-                  className="py-3.5 px-5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs sm:text-sm font-extrabold shadow-md flex items-center justify-center gap-2 transition"
+                  onClick={handleDownloadGstr1Json}
+                  className="py-3.5 px-4 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-extrabold shadow-md flex items-center justify-center gap-2 transition"
                 >
-                  {!currentUser || lockStatus.isLocked ? (
-                    <Lock className="w-4 h-4 text-amber-300" />
+                  {!canExportFiles ? (
+                    <Lock className="w-4 h-4 text-amber-300 shrink-0" />
                   ) : (
-                    <FileJson className="w-4 h-4" />
+                    <FileJson className="w-4 h-4 shrink-0" />
                   )}
                   Download GSTR-1 (.JSON)
                 </button>
 
                 <button
                   type="button"
-                  onClick={handleDownloadCaExcel}
-                  className="py-3.5 px-5 rounded-xl bg-white hover:bg-purple-50 border-2 border-purple-600 text-purple-700 text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition"
+                  onClick={handleDownloadGstr3bJson}
+                  className="py-3.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-md flex items-center justify-center gap-2 transition"
                 >
-                  {!currentUser || lockStatus.isLocked ? (
-                    <Lock className="w-4 h-4 text-purple-600" />
+                  {!canExportFiles ? (
+                    <Lock className="w-4 h-4 text-amber-300 shrink-0" />
                   ) : (
-                    <FileSpreadsheet className="w-4 h-4" />
+                    <FileJson className="w-4 h-4 shrink-0" />
                   )}
-                  Download CA Working Excel (.XLSX)
+                  Download GSTR-3B (.JSON)
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleDownloadCaExcel}
+                  className="py-3.5 px-4 rounded-xl bg-white hover:bg-purple-50 border-2 border-purple-600 text-purple-700 text-xs font-extrabold flex items-center justify-center gap-2 transition"
+                >
+                  {!canExportFiles ? (
+                    <Lock className="w-4 h-4 text-purple-600 shrink-0" />
+                  ) : (
+                    <FileSpreadsheet className="w-4 h-4 shrink-0" />
+                  )}
+                  CA Working Excel (.XLSX)
                 </button>
               </div>
             </div>
@@ -836,7 +1040,7 @@ export default function Gstr1FilingStudio({ currentUser, onOpenAuth }) {
                 }}
                 className="text-xs font-bold text-purple-700 hover:underline"
               >
-                Start New GSTR-1 Return →
+                Start New Return →
               </button>
             </div>
           </div>
