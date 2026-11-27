@@ -17,10 +17,12 @@ import {
   Calculator,
   ArrowRight,
   RefreshCw,
+  Bell,
 } from 'lucide-react';
 import {
   evaluatePlanLockStatus,
   getSellerProfile,
+  subscribeToSellerProfile,
   upsertSellerProfile,
   dispatchColorfulEmail,
   fetchLivePricing,
@@ -29,6 +31,11 @@ import {
 import { buildPlanLockNoticeTemplate } from '../utils/emailTemplates';
 import { MARKETPLACE_ANALYTICS, MARKETPLACES_LIST } from '../data/mockAnalytics';
 import { exportExecutiveExcelReport } from '../utils/excelExport';
+import {
+  requestBrowserNotificationPermission,
+  getBrowserNotificationStatus,
+  sendSystemPushNotification,
+} from '../utils/pushNotifier';
 
 export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }) {
   const fileInputRef = useRef(null);
@@ -42,6 +49,10 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
   const [exporting, setExporting] = useState(false);
   const [refreshingProfile, setRefreshingProfile] = useState(false);
   const [plans, setPlans] = useState(DEFAULT_PRICING_PLANS);
+  const [liveApprovalBanner, setLiveApprovalBanner] = useState('');
+  const [notifPermission, setNotifPermission] = useState(() => getBrowserNotificationStatus());
+
+  const prevPendingRef = useRef(Boolean(currentUser?.paymentPending));
 
   useEffect(() => {
     fetchLivePricing().then((live) => {
@@ -49,9 +60,36 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
     });
   }, []);
 
+  // Real-Time Firestore Listener: Auto-unlocks user dashboard the second Admin clicks Approve!
+  useEffect(() => {
+    if (!currentUser?.userId) return;
+
+    const unsubscribe = subscribeToSellerProfile(currentUser.userId, (freshProfile) => {
+      const wasPending = prevPendingRef.current;
+      const isNowPending = Boolean(freshProfile.paymentPending);
+
+      if (wasPending && !isNowPending) {
+        const msg =
+          freshProfile.lastApprovalNotice ||
+          `${freshProfile.planName || 'Your Plan'} is now unlocked and active!`;
+        setLiveApprovalBanner(msg);
+        sendSystemPushNotification({
+          title: 'SellGst-Pro Plan Update 🎉',
+          body: msg,
+          tag: `seller_approval_${freshProfile.userId}`,
+          soundType: 'success',
+        });
+      }
+
+      prevPendingRef.current = isNowPending;
+      if (onUserUpdated) onUserUpdated(freshProfile);
+    });
+
+    return () => unsubscribe();
+  }, [currentUser?.userId, onUserUpdated]);
+
   const lockStatus = currentUser ? evaluatePlanLockStatus(currentUser) : { isLocked: true, daysLeft: 0 };
 
-  // Automatically dispatch lock notification email once when expiry triggers
   useEffect(() => {
     if (!currentUser || !lockStatus.isLocked || currentUser.lockEmailSent) return;
 
@@ -90,9 +128,25 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
       const fresh = await getSellerProfile(currentUser.userId);
       if (fresh && onUserUpdated) {
         onUserUpdated(fresh);
+        if (!fresh.paymentPending && fresh.lastApprovalNotice) {
+          setLiveApprovalBanner(fresh.lastApprovalNotice);
+        }
       }
     } finally {
       setRefreshingProfile(false);
+    }
+  };
+
+  const handleEnableUserPush = async () => {
+    const res = await requestBrowserNotificationPermission();
+    setNotifPermission(res);
+    if (res === 'granted') {
+      sendSystemPushNotification({
+        title: 'Push Notifications Enabled 🔔',
+        body: 'You will receive an instant alert here as soon as Admin approves your plan.',
+        tag: 'seller_push_enabled',
+        soundType: 'success',
+      });
     }
   };
 
@@ -137,7 +191,6 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
   const formatINR = (val) =>
     `₹${Number(val || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
 
-  // Parse seller's own uploaded CSV / Excel settlement file in Browser RAM
   const handleSettlementFileUpload = async (file) => {
     if (!file) return;
     setUploadError('');
@@ -359,7 +412,24 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
         </div>
       </div>
 
-      {/* Pending Manual UPI Payment Approval Banner */}
+      {/* Live Approval / Status Notification Toast Banner */}
+      {liveApprovalBanner && (
+        <div className="mb-6 p-4 rounded-2xl bg-emerald-50 border-2 border-emerald-300 text-emerald-950 text-xs sm:text-sm font-extrabold flex items-center justify-between gap-3 animate-fade-up">
+          <span className="flex items-center gap-2">
+            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+            <span>{liveApprovalBanner}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setLiveApprovalBanner('')}
+            className="text-xs font-bold text-emerald-700 hover:underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* Pending Manual UPI Payment Approval Banner + Push Alert Button */}
       {currentUser.paymentPending && (
         <div className="mb-6 p-4 sm:p-5 rounded-2xl bg-amber-50 border-2 border-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-fade-up">
           <div className="flex items-start gap-3">
@@ -369,19 +439,31 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
                 Payment Verification Pending — {currentUser.pendingPlanName}
               </h2>
               <p className="text-xs text-amber-800 mt-0.5">
-                Submitted UTR: <code className="font-bold">{currentUser.pendingUtr}</code>. Once Admin approves your payment, your plan unlocks automatically.
+                Submitted UTR: <code className="font-bold">{currentUser.pendingUtr}</code>. Your dashboard will unlock automatically the moment Admin approves.
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            disabled={refreshingProfile}
-            onClick={handleRefreshApprovalStatus}
-            className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 transition"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${refreshingProfile ? 'animate-spin' : ''}`} />
-            {refreshingProfile ? 'Checking...' : 'Check Approval Status'}
-          </button>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {notifPermission !== 'granted' && notifPermission !== 'unsupported' && (
+              <button
+                type="button"
+                onClick={handleEnableUserPush}
+                className="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 transition"
+              >
+                <Bell className="w-3.5 h-3.5" /> Enable Push Alert
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={refreshingProfile}
+              onClick={handleRefreshApprovalStatus}
+              className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 transition"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshingProfile ? 'animate-spin' : ''}`} />
+              {refreshingProfile ? 'Checking...' : 'Check Approval Status'}
+            </button>
+          </div>
         </div>
       )}
 
@@ -463,7 +545,6 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
       {/* SECTION 1: PROFIT & SETTLEMENT OVERVIEW */}
       {activeSection === 'overview' && (
         <div className="space-y-6 animate-fade-up">
-          {/* Live Marketplace Filter Bar */}
           <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
             <button
               type="button"
@@ -534,7 +615,6 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
             </div>
           </div>
 
-          {/* Quick Studio Launchers */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <Link
               to="/tools/gstr1-filing"
@@ -589,7 +669,6 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
             </Link>
           </div>
 
-          {/* SKU Profitability Table */}
           <div className="saas-card p-5">
             <div className="flex items-center justify-between mb-3">
               <h2 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
@@ -705,7 +784,7 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
         </div>
       )}
 
-      {/* SECTION 3: PLANS & CYCLE STATUS (REDIRECTS TO UPI APPROVAL FLOW) */}
+      {/* SECTION 3: PLANS & CYCLE STATUS */}
       {activeSection === 'billing' && (
         <div className="space-y-6 animate-fade-up">
           <div className="saas-card p-5 border-purple-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -763,7 +842,11 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
                   to="/pricing"
                   className="mt-5 w-full py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-extrabold transition text-center block"
                 >
-                  {plan.price === 0 ? 'Starter Trial' : `Pay via UPI (₹${Number(plan.price).toLocaleString('en-IN')})`}
+                  {plan.price === 0
+                    ? 'Starter Trial'
+                    : currentUser.paymentPending
+                    ? 'Pending Approval'
+                    : `Pay via UPI (₹${Number(plan.price).toLocaleString('en-IN')})`}
                 </Link>
               </div>
             ))}
