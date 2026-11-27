@@ -1,10 +1,12 @@
 import { initializeApp, getApps } from 'firebase/app';
+import { getAuth, signInWithEmailAndPassword } from 'firebase/auth';
 import {
   getFirestore,
   doc,
   getDoc,
   setDoc,
   addDoc,
+  deleteDoc,
   collection,
   getDocs,
   query,
@@ -31,18 +33,30 @@ export const isFirebaseConfigured = Boolean(
 
 let app = null;
 let db = null;
+let auth = null;
 
 if (isFirebaseConfigured) {
   app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
   db = getFirestore(app);
+  auth = getAuth(app);
 }
 
-export { app, db };
+export { app, db, auth };
 
-const LOCAL_SELLERS_KEY = 'sellgst_pro_sellers_v1';
-const LOCAL_PRICING_KEY = 'sellgst_pro_pricing_v1';
-const LOCAL_TRAFFIC_KEY = 'sellgst_pro_dpdp_traffic_v1';
-const LOCAL_EMAIL_OUTBOX_KEY = 'sellgst_pro_email_outbox_v1';
+const LOCAL_SELLERS_KEY = 'sellgst_pro_sellers_v2';
+const LOCAL_PRICING_KEY = 'sellgst_pro_pricing_v2';
+const LOCAL_SYSTEM_CONFIG_KEY = 'sellgst_pro_system_config_v2';
+const LOCAL_PAYMENT_REQS_KEY = 'sellgst_pro_payment_reqs_v2';
+const LOCAL_TRAFFIC_KEY = 'sellgst_pro_dpdp_traffic_v2';
+const LOCAL_EMAIL_OUTBOX_KEY = 'sellgst_pro_email_outbox_v2';
+
+export const DEFAULT_SYSTEM_CONFIG = {
+  supportWhatsapp: (import.meta.env.VITE_SUPPORT_WHATSAPP || '919661692365').replace(/\D/g, ''),
+  adminAlertEmail: (import.meta.env.VITE_ADMIN_ALERT_EMAIL || 'ritikraj3405328@gmail.com').trim(),
+  supportEmail: (import.meta.env.VITE_ADMIN_ALERT_EMAIL || 'ritikraj3405328@gmail.com').trim(),
+  upiId: '9661692365@naviaxis',
+  upiPayeeName: 'SellGst-Pro',
+};
 
 export const DEFAULT_PRICING_PLANS = [
   {
@@ -52,12 +66,17 @@ export const DEFAULT_PRICING_PLANS = [
     price: 0,
     durationDays: 30,
     periodLabel: '/ 30 days',
+    orderLimitLabel: 'Sample & Free Tools',
+    marketplacesLabel: 'All 8 Portals (Sample)',
+    gstr1Export: 'Simulation Only',
+    excelExport: 'Sample Only',
+    supportTier: 'Community Help',
     description: 'Explore 32 free browser-RAM seller tools & sample reconciliation.',
     popular: false,
     ctaText: 'Start Free (30 Days)',
     features: [
       'All 32 Free Shipping Label, PDF & QR Tools',
-      '4-Step GSTR-1 Simulation & Rule Scanner',
+      '4-Step GSTR-1 & GSTR-3B Simulation Scanner',
       'Sample 8-Marketplace Reconciliation Report',
       '100% Browser RAM Privacy (Zero Server Upload)',
     ],
@@ -69,12 +88,17 @@ export const DEFAULT_PRICING_PLANS = [
     price: 199,
     durationDays: 30,
     periodLabel: '/ 30 days',
-    description: 'Reconcile up to 2,500 orders/month with GSTR-1 JSON & Excel exports.',
+    orderLimitLabel: 'Up to 2,500 Orders/mo',
+    marketplacesLabel: 'Single Marketplace',
+    gstr1Export: 'GSTR-1 + 3B JSON',
+    excelExport: '2-Tab Colored XLSX',
+    supportTier: 'WhatsApp Chat',
+    description: 'Reconcile up to 2,500 orders/month with GSTR-1 & 3B JSON + Excel exports.',
     popular: false,
     ctaText: 'Activate Growth (₹199)',
     features: [
       'Up to 2,500 Orders / 30-Day Cycle',
-      'Portal-Ready GSTR-1 JSON + Negative B2CS Guard',
+      'Portal-Ready GSTR-1 & GSTR-3B JSON Export',
       '2-Tab Colored Executive Excel (.XLSX) Export',
       'Auto-Lock at Day 30 (Zero Auto-Debit)',
     ],
@@ -86,13 +110,18 @@ export const DEFAULT_PRICING_PLANS = [
     price: 499,
     durationDays: 30,
     periodLabel: '/ 30 days',
-    description: 'Multi-marketplace reconciliation for Amazon, Flipkart, Meesho & Myntra.',
+    orderLimitLabel: 'Up to 15,000 Orders/mo',
+    marketplacesLabel: 'All 8 Marketplaces',
+    gstr1Export: 'Unlimited JSON + Guard',
+    excelExport: 'Unlimited Colored XLSX',
+    supportTier: 'Priority WhatsApp',
+    description: 'Multi-marketplace reconciliation for Amazon, Flipkart, Meesho, Blinkit & Myntra.',
     popular: true,
     ctaText: 'Activate Scale Pro (₹499)',
     features: [
       'Up to 15,000 Orders across All 8 Marketplaces',
       'SKU-Level True Profit, COGS & Return Drain Audit',
-      'Unlimited GSTR-1 JSON & CA Working Excel Sheets',
+      'Unlimited GSTR-1 & 3B JSON + CA Working Excel',
       'Priority WhatsApp Support + 30-Day Auto-Lock',
     ],
   },
@@ -103,6 +132,11 @@ export const DEFAULT_PRICING_PLANS = [
     price: 999,
     durationDays: 30,
     periodLabel: '/ 30 days',
+    orderLimitLabel: 'Unlimited Orders/mo',
+    marketplacesLabel: 'All 8 + Multi-GSTIN',
+    gstr1Export: 'Unlimited + Multi-ZIP',
+    excelExport: 'Executive + CA Pack',
+    supportTier: 'Dedicated Manager',
     description: 'Unlimited order reconciliation for high-volume brands & multi-GSTIN sellers.',
     popular: false,
     ctaText: 'Activate Brand Max (₹999)',
@@ -111,6 +145,28 @@ export const DEFAULT_PRICING_PLANS = [
       'Full 8-Marketplace Combined Executive Dashboard',
       'Dedicated Fee Overcharge & Weight Slab Alerts',
       'Auto-Lock at Day 30 (Zero Auto-Debit)',
+    ],
+  },
+  {
+    id: 'enterprise_annual',
+    name: 'Enterprise Annual',
+    badge: 'Best Value • 365 Days',
+    price: 8000,
+    durationDays: 365,
+    periodLabel: '/ 365 days (Full Year)',
+    orderLimitLabel: 'Unlimited (12 Months)',
+    marketplacesLabel: 'All 8 + Multi-Brand',
+    gstr1Export: '12-Month GSTR-1 & 3B',
+    excelExport: 'Full Year Audit Suite',
+    supportTier: 'VIP Direct Call + WA',
+    description: 'Complete 365-day annual license with unlimited orders, multi-GSTIN & VIP support.',
+    popular: false,
+    ctaText: 'Activate Full Year (₹8,000)',
+    features: [
+      'Full 365 Days (1 Year) Uninterrupted Access',
+      'Unlimited Orders Across All 8+ Marketplaces',
+      'Complete GSTR-1 + GSTR-3B Annual Filing Suite',
+      'VIP Priority WhatsApp & Call Onboarding Support',
     ],
   },
 ];
@@ -139,6 +195,48 @@ export function evaluatePlanLockStatus(sellerProfile) {
     daysLeft,
     expiredAtMs: expiryMs,
   };
+}
+
+/**
+ * Fetch & Save Live System Config (Support WhatsApp, Admin Email, UPI ID)
+ */
+export async function fetchLiveSystemConfig() {
+  if (isFirebaseConfigured && db) {
+    try {
+      const snap = await getDoc(doc(db, 'system_config', 'settings'));
+      if (snap.exists()) {
+        const merged = { ...DEFAULT_SYSTEM_CONFIG, ...snap.data() };
+        localStorage.setItem(LOCAL_SYSTEM_CONFIG_KEY, JSON.stringify(merged));
+        return merged;
+      }
+    } catch {
+      // Fallback to local/default
+    }
+  }
+  try {
+    const cached = JSON.parse(localStorage.getItem(LOCAL_SYSTEM_CONFIG_KEY) || 'null');
+    if (cached) return { ...DEFAULT_SYSTEM_CONFIG, ...cached };
+  } catch {
+    // ignore
+  }
+  return DEFAULT_SYSTEM_CONFIG;
+}
+
+export async function saveLiveSystemConfig(nextConfig) {
+  const merged = { ...DEFAULT_SYSTEM_CONFIG, ...nextConfig };
+  localStorage.setItem(LOCAL_SYSTEM_CONFIG_KEY, JSON.stringify(merged));
+
+  if (isFirebaseConfigured && db) {
+    await setDoc(
+      doc(db, 'system_config', 'settings'),
+      {
+        ...merged,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+  }
+  return merged;
 }
 
 export async function upsertSellerProfile(userId, patchData) {
@@ -199,6 +297,153 @@ export async function getSellerProfile(userId) {
   return localMap[cleanId] || null;
 }
 
+/**
+ * Delete Seller Account (Admin Action)
+ */
+export async function deleteSellerAccount(userId, email) {
+  const cleanId = String(userId || '').trim();
+  const cleanEmail = String(email || '').trim().toLowerCase();
+
+  const localMap = JSON.parse(localStorage.getItem(LOCAL_SELLERS_KEY) || '{}');
+  delete localMap[cleanId];
+  localStorage.setItem(LOCAL_SELLERS_KEY, JSON.stringify(localMap));
+
+  if (isFirebaseConfigured && db) {
+    if (cleanId) {
+      await deleteDoc(doc(db, 'sellers', cleanId)).catch(() => {});
+    }
+    if (cleanEmail) {
+      await deleteDoc(doc(db, 'user_credentials', cleanEmail)).catch(() => {});
+    }
+  }
+}
+
+/**
+ * Manual UPI Payment Request Submission & Admin Approve / Reject
+ */
+export async function submitManualPaymentRequest({
+  userId,
+  name,
+  email,
+  phone,
+  planId,
+  planName,
+  amount,
+  durationDays,
+  utrNumber,
+}) {
+  const cleanUtr = String(utrNumber || '').trim().toUpperCase();
+  if (cleanUtr.length < 6) {
+    throw new Error('Please enter a valid 12-digit UPI UTR / Reference Number.');
+  }
+
+  const reqRecord = {
+    id: `pay_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    userId: String(userId || ''),
+    name: String(name || 'Seller'),
+    email: String(email || '').trim().toLowerCase(),
+    phone: String(phone || ''),
+    planId: String(planId || 'growth'),
+    planName: String(planName || 'Growth Seller'),
+    amount: Number(amount) || 0,
+    durationDays: Number(durationDays) || 30,
+    utrNumber: cleanUtr,
+    status: 'pending',
+    createdAtMs: Date.now(),
+  };
+
+  const existing = JSON.parse(localStorage.getItem(LOCAL_PAYMENT_REQS_KEY) || '[]');
+  localStorage.setItem(LOCAL_PAYMENT_REQS_KEY, JSON.stringify([reqRecord, ...existing]));
+
+  if (isFirebaseConfigured && db) {
+    await setDoc(doc(db, 'payment_requests', reqRecord.id), {
+      ...reqRecord,
+      createdAt: serverTimestamp(),
+    });
+  }
+
+  await upsertSellerProfile(userId, {
+    paymentPending: true,
+    pendingPlanName: planName,
+    pendingUtr: cleanUtr,
+  });
+
+  return reqRecord;
+}
+
+export async function fetchPaymentRequestsForAdmin() {
+  let localReqs = [];
+  try {
+    localReqs = JSON.parse(localStorage.getItem(LOCAL_PAYMENT_REQS_KEY) || '[]');
+  } catch {
+    localReqs = [];
+  }
+
+  if (isFirebaseConfigured && db) {
+    try {
+      const q = query(collection(db, 'payment_requests'), orderBy('createdAtMs', 'desc'), limit(100));
+      const snap = await getDocs(q);
+      const map = {};
+      localReqs.forEach((r) => (map[r.id] = r));
+      snap.forEach((d) => {
+        map[d.id] = { id: d.id, ...d.data() };
+      });
+      const merged = Object.values(map).sort(
+        (a, b) => (Number(b.createdAtMs) || 0) - (Number(a.createdAtMs) || 0)
+      );
+      localStorage.setItem(LOCAL_PAYMENT_REQS_KEY, JSON.stringify(merged));
+      return merged;
+    } catch {
+      // Fallback to local
+    }
+  }
+
+  return localReqs;
+}
+
+export async function processPaymentApproval(paymentReq, approve = true) {
+  const nextStatus = approve ? 'approved' : 'rejected';
+  const now = Date.now();
+  const days = Number(paymentReq.durationDays) || 30;
+  const expiryMs = now + days * 24 * 60 * 60 * 1000;
+
+  // 1. Update payment_requests status
+  const localReqs = JSON.parse(localStorage.getItem(LOCAL_PAYMENT_REQS_KEY) || '[]');
+  const updatedReqs = localReqs.map((r) =>
+    r.id === paymentReq.id ? { ...r, status: nextStatus, reviewedAtMs: now } : r
+  );
+  localStorage.setItem(LOCAL_PAYMENT_REQS_KEY, JSON.stringify(updatedReqs));
+
+  if (isFirebaseConfigured && db) {
+    await setDoc(
+      doc(db, 'payment_requests', paymentReq.id),
+      { status: nextStatus, reviewedAtMs: now, reviewedAt: serverTimestamp() },
+      { merge: true }
+    );
+  }
+
+  // 2. Unlock or clear pending flag on seller profile
+  if (approve) {
+    await upsertSellerProfile(paymentReq.userId, {
+      planId: paymentReq.planId,
+      planName: paymentReq.planName,
+      planStartMs: now,
+      planExpiryMs: expiryMs,
+      planLocked: false,
+      lockEmailSent: false,
+      paymentPending: false,
+      approvedUtr: paymentReq.utrNumber,
+    });
+  } else {
+    await upsertSellerProfile(paymentReq.userId, {
+      paymentPending: false,
+      rejectedUtr: paymentReq.utrNumber,
+    });
+  }
+
+  return nextStatus;
+}
+
 export async function fetchLivePricing() {
   if (isFirebaseConfigured && db) {
     try {
@@ -227,18 +472,14 @@ export async function saveLivePricing(plans) {
   localStorage.setItem(LOCAL_PRICING_KEY, JSON.stringify(plans));
 
   if (isFirebaseConfigured && db) {
-    try {
-      await setDoc(
-        doc(db, 'pricing_config', 'active_plans'),
-        {
-          plans,
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
-    } catch (err) {
-      console.warn('Firestore pricing write warning:', err?.message);
-    }
+    await setDoc(
+      doc(db, 'pricing_config', 'active_plans'),
+      {
+        plans,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
   }
 
   return plans;
@@ -265,7 +506,7 @@ export async function logConsentedTraffic(trafficData = {}) {
     const updated = [entry, ...existing].slice(0, 200);
     localStorage.setItem(LOCAL_TRAFFIC_KEY, JSON.stringify(updated));
   } catch {
-    // ignore storage errors
+    // ignore
   }
 
   if (isFirebaseConfigured && db) {
@@ -274,8 +515,8 @@ export async function logConsentedTraffic(trafficData = {}) {
         ...entry,
         createdAt: serverTimestamp(),
       });
-    } catch (err) {
-      console.warn('Firestore dpdp_traffic log warning:', err?.message);
+    } catch {
+      // ignore
     }
   }
 
@@ -284,7 +525,6 @@ export async function logConsentedTraffic(trafficData = {}) {
 
 export async function fetchAllSellersForAdmin() {
   const localMap = JSON.parse(localStorage.getItem(LOCAL_SELLERS_KEY) || '{}');
-  const list = Object.values(localMap);
 
   if (isFirebaseConfigured && db) {
     try {
@@ -296,15 +536,14 @@ export async function fetchAllSellersForAdmin() {
         }
       });
       localStorage.setItem(LOCAL_SELLERS_KEY, JSON.stringify(localMap));
-      return Object.values(localMap).sort(
-        (a, b) => (Number(b.updatedAtMs) || 0) - (Number(a.updatedAtMs) || 0)
-      );
     } catch {
-      // Return local admin registry cleanly
+      // Fallback
     }
   }
 
-  return list.sort((a, b) => (Number(b.updatedAtMs) || 0) - (Number(a.updatedAtMs) || 0));
+  return Object.values(localMap).sort(
+    (a, b) => (Number(b.updatedAtMs) || 0) - (Number(a.updatedAtMs) || 0)
+  );
 }
 
 export async function fetchTrafficLogsForAdmin() {
@@ -323,7 +562,7 @@ export async function fetchTrafficLogsForAdmin() {
       snap.forEach((d) => remoteLogs.push(d.data()));
       if (remoteLogs.length > 0) return remoteLogs;
     } catch {
-      // Fallback to local logs
+      // Fallback
     }
   }
 
@@ -331,8 +570,22 @@ export async function fetchTrafficLogsForAdmin() {
 }
 
 /**
- * Dispatch Real Colorful HTML Email via Google Apps Script Web App (`VITE_EMAIL_WEBHOOK_URL`)
- * Uses `text/plain;charset=utf-8` so Google Apps Script `doPost(e)` executes without CORS preflight blocks.
+ * Connect Firebase Auth Session silently when Master Admin unlocks panel
+ * so Firestore Rules (`isMasterAdmin()`) grant full database read/write access.
+ */
+export async function ensureFirebaseAdminSession(email, password) {
+  if (!isFirebaseConfigured || !auth || !email || !password) return false;
+  try {
+    if (auth.currentUser?.email?.toLowerCase() === email.toLowerCase()) return true;
+    await signInWithEmailAndPassword(auth, email, password);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Dispatch Colorful HTML Email via Secured Google Apps Script Web App
  */
 export async function dispatchColorfulEmail({ to, subject, type, htmlBody, meta = {} }) {
   const sentAtMs = Math.floor(Date.now());
@@ -347,16 +600,14 @@ export async function dispatchColorfulEmail({ to, subject, type, htmlBody, meta 
     delivered: false,
   };
 
-  // 1. Save to Local Outbox for Admin Outbox Preview
   try {
     const existing = JSON.parse(localStorage.getItem(LOCAL_EMAIL_OUTBOX_KEY) || '[]');
-    const updated = [record, ...existing].slice(0, 60);
+    const updated = [record, ...existing].slice(0, 40);
     localStorage.setItem(LOCAL_EMAIL_OUTBOX_KEY, JSON.stringify(updated));
   } catch {
-    // ignore storage quota errors
+    // ignore
   }
 
-  // 2. Write Audit Log to Firestore `email_outbox`
   if (isFirebaseConfigured && db) {
     try {
       await addDoc(collection(db, 'email_outbox'), {
@@ -366,13 +617,14 @@ export async function dispatchColorfulEmail({ to, subject, type, htmlBody, meta 
         sentAtMs: record.sentAtMs,
         createdAt: serverTimestamp(),
       });
-    } catch (err) {
-      console.warn('Firestore email_outbox log skipped:', err?.message);
+    } catch {
+      // ignore
     }
   }
 
-  // 3. Deliver Real Email via Google Apps Script Gmail Relay
   const webhookUrl = (import.meta.env.VITE_EMAIL_WEBHOOK_URL || '').trim();
+  const webhookSecret = (import.meta.env.VITE_WEBHOOK_SECRET || 'SGP_LOCK_9661_SECURE').trim();
+
   if (webhookUrl) {
     try {
       await fetch(webhookUrl, {
@@ -380,6 +632,7 @@ export async function dispatchColorfulEmail({ to, subject, type, htmlBody, meta 
         mode: 'no-cors',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({
+          secret: webhookSecret,
           to: record.to,
           subject: record.subject,
           type: record.type,
