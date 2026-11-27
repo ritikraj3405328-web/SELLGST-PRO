@@ -17,13 +17,15 @@ import { evaluatePlanLockStatus } from '../firebase/config';
 
 export default function SampleReport({ currentUser, onOpenAuth }) {
   const [selectedKey, setSelectedKey] = useState('all');
-  const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'action_plan' | 'state_sku'
+  const [activeTab, setActiveTab] = useState('overview');
   const [exporting, setExporting] = useState(false);
   const [exportNotice, setExportNotice] = useState('');
 
   const data = MARKETPLACE_ANALYTICS[selectedKey] || MARKETPLACE_ANALYTICS.all;
   const k = data.kpis;
   const lockStatus = currentUser ? evaluatePlanLockStatus(currentUser) : { isLocked: true };
+  const isFreePlanOnly = currentUser && (!currentUser.planId || currentUser.planId === 'free');
+  const canDownloadExcel = Boolean(currentUser && !lockStatus.isLocked && !isFreePlanOnly);
 
   const formatINR = (val) =>
     `₹${Number(val || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
@@ -38,9 +40,9 @@ export default function SampleReport({ currentUser, onOpenAuth }) {
       return;
     }
 
-    if (lockStatus.isLocked) {
+    if (!canDownloadExcel) {
       setExportNotice(
-        'Your 30-day cycle has ended and exports are locked (🔒). Renew your plan in Dashboard to unlock Excel exports.'
+        'Upgrade to Growth (₹199), Scale Pro (₹499), Brand Max (₹999), or Annual (₹8,000) on the Pricing page to download the Executive Excel workbook.'
       );
       return;
     }
@@ -59,8 +61,7 @@ export default function SampleReport({ currentUser, onOpenAuth }) {
   const maxWeeklyRev = Math.max(...data.monthlyTrend.map((m) => m.revenue), 1);
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
-      {/* Top Header & Excel Export CTA */}
+    <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-8 sm:py-10 w-full">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-6 border-b border-slate-200">
         <div>
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-100 text-purple-700 text-[11px] font-extrabold uppercase tracking-wider mb-2">
@@ -81,7 +82,7 @@ export default function SampleReport({ currentUser, onOpenAuth }) {
             onClick={handleExcelDownload}
             className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs sm:text-sm font-extrabold shadow-md shadow-purple-200 transition disabled:opacity-60"
           >
-            {!currentUser || lockStatus.isLocked ? (
+            {!canDownloadExcel ? (
               <Lock className="w-4 h-4 text-amber-300" />
             ) : (
               <Download className="w-4 h-4" />
@@ -93,23 +94,22 @@ export default function SampleReport({ currentUser, onOpenAuth }) {
             to="/tools/gstr1-filing"
             className="inline-flex items-center gap-1.5 px-4 py-3 rounded-xl border border-purple-200 bg-purple-50 hover:bg-purple-100 text-purple-800 text-xs sm:text-sm font-bold transition"
           >
-            GSTR-1 Filing <ArrowRight className="w-4 h-4" />
+            GSTR-1 &amp; 3B Studio <ArrowRight className="w-4 h-4" />
           </Link>
         </div>
       </div>
 
       {exportNotice && (
-        <div className="mt-4 p-3.5 rounded-xl bg-purple-50 border border-purple-200 text-xs font-semibold text-purple-900 flex items-center justify-between gap-3">
+        <div className="mt-4 p-3.5 rounded-xl bg-purple-50 border border-purple-200 text-xs font-semibold text-purple-900 flex flex-wrap items-center justify-between gap-3">
           <span>{exportNotice}</span>
-          {currentUser && lockStatus.isLocked && (
-            <Link to="/dashboard" className="underline font-extrabold text-purple-700 shrink-0">
-              Unlock in Dashboard →
+          {!canDownloadExcel && (
+            <Link to="/pricing" className="underline font-extrabold text-purple-700 shrink-0">
+              View Plans &amp; Unlock →
             </Link>
           )}
         </div>
       )}
 
-      {/* Marketplace Switcher Pills */}
       <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-5">
         <button
           type="button"
@@ -138,8 +138,7 @@ export default function SampleReport({ currentUser, onOpenAuth }) {
         ))}
       </div>
 
-      {/* 8 Executive KPI Cards (Mirrors Tab 1 of Executive Excel) */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5 mb-7">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 mb-7">
         <div className="saas-card p-4">
           <div className="text-[11px] font-bold uppercase text-slate-500">Total Orders</div>
           <div className="text-xl sm:text-2xl font-extrabold text-slate-900 mt-1">
@@ -205,7 +204,6 @@ export default function SampleReport({ currentUser, onOpenAuth }) {
         </div>
       </div>
 
-      {/* Sub-Navigation Tabs matching Executive Workbook */}
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3 mb-6">
         <button
           type="button"
@@ -244,10 +242,8 @@ export default function SampleReport({ currentUser, onOpenAuth }) {
         </button>
       </div>
 
-      {/* TAB 1: EXECUTIVE OVERVIEW & CHARTS */}
       {activeTab === 'overview' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-fade-up">
-          {/* Left 7 Cols: Visual Trend Chart & Fee Deductions */}
           <div className="lg:col-span-7 space-y-6">
             <div className="saas-card p-5">
               <div className="flex items-center justify-between mb-4">
@@ -294,7 +290,6 @@ export default function SampleReport({ currentUser, onOpenAuth }) {
               </div>
             </div>
 
-            {/* Fee Leakage Breakdown */}
             <div className="saas-card p-5">
               <h3 className="text-sm font-extrabold text-slate-900 mb-3">
                 Marketplace Fee &amp; Tax Deductions Breakdown
@@ -320,7 +315,6 @@ export default function SampleReport({ currentUser, onOpenAuth }) {
             </div>
           </div>
 
-          {/* Right 5 Cols: Business Health Analyst Ratios */}
           <div className="lg:col-span-5">
             <div className="saas-card p-5 border-purple-200">
               <div className="bg-purple-600 text-white px-4 py-2.5 rounded-xl mb-4">
@@ -364,7 +358,6 @@ export default function SampleReport({ currentUser, onOpenAuth }) {
         </div>
       )}
 
-      {/* TAB 2: PRIORITY ACTION PLAN */}
       {activeTab === 'action_plan' && (
         <div className="space-y-3.5 animate-fade-up">
           {data.actionItems.map((item) => (
@@ -399,7 +392,6 @@ export default function SampleReport({ currentUser, onOpenAuth }) {
         </div>
       )}
 
-      {/* TAB 3: STATE-WISE & SKU PROFITABILITY */}
       {activeTab === 'state_sku' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-fade-up">
           <div className="lg:col-span-5 saas-card p-5">
