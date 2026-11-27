@@ -28,6 +28,7 @@ jobs:
       VITE_ADMIN_PASSWORD_HASH: ${{ secrets.VITE_ADMIN_PASSWORD_HASH }}
       VITE_ADMIN_ALERT_EMAIL: ${{ secrets.VITE_ADMIN_ALERT_EMAIL }}
       VITE_EMAIL_WEBHOOK_URL: ${{ secrets.VITE_EMAIL_WEBHOOK_URL }}
+      VITE_WEBHOOK_SECRET: ${{ secrets.VITE_WEBHOOK_SECRET }}
       VITE_SUPPORT_WHATSAPP: ${{ secrets.VITE_SUPPORT_WHATSAPP }}
     steps:
       - name: Checkout repository
