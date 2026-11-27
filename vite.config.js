@@ -14,13 +14,14 @@ export default defineConfig({
   build: {
     target: 'es2020',
     sourcemap: false,
-    chunkSizeWarningLimit: 1200,
+    chunkSizeWarningLimit: 1500,
     rollupOptions: {
       output: {
         manualChunks: {
           vendor: ['react', 'react-dom', 'react-router-dom'],
           firebase: ['firebase/app', 'firebase/auth', 'firebase/firestore'],
-          pdfTools: ['pdf-lib', 'jspdf', 'jszip', 'qrcode'],
+          pdfTools: ['pdf-lib', 'jspdf', 'jszip', 'qrcode', 'jsbarcode'],
+          pdfRenderer: ['pdfjs-dist'],
           excelEngine: ['exceljs', 'xlsx'],
         },
       },
