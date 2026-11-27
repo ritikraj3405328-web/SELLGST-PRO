@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { jsPDF } from 'jspdf';
 import {
   Calculator,
@@ -28,7 +28,7 @@ const SUITE_TABS = [
 export default function FinanceGstSuite() {
   const [activeTab, setActiveTab] = useState('margin');
 
-  // --- TAB 1: Profit Margin & Selling Price Calculator State ---
+  // TAB 1: Profit Margin & Selling Price Calculator
   const [sellingPrice, setSellingPrice] = useState(799);
   const [cogs, setCogs] = useState(280);
   const [commissionPct, setCommissionPct] = useState(12);
@@ -36,16 +36,16 @@ export default function FinanceGstSuite() {
   const [packagingAds, setPackagingAds] = useState(35);
   const [gstSlab, setGstSlab] = useState(18);
 
-  // --- TAB 2: GST & TCS Calculator State ---
+  // TAB 2: GST & TCS Calculator
   const [gstAmountInput, setGstAmountInput] = useState(1000);
-  const [gstMode, setGstMode] = useState('exclusive'); // 'exclusive' | 'inclusive'
+  const [gstMode, setGstMode] = useState('exclusive');
   const [gstRateTab2, setGstRateTab2] = useState(18);
-  const [supplyType, setSupplyType] = useState('inter'); // 'inter' | 'intra'
+  const [supplyType, setSupplyType] = useState('inter');
 
-  // --- TAB 3: GST Tax Invoice PDF Generator State (Dummy Placeholder Data Only) ---
-  const [invSellerName, setInvSellerName] = useState('Agni Volt Electronics Pvt Ltd');
-  const [invSellerGstin, setInvSellerGstin] = useState('27AABCU9603R1ZM');
-  const [invSellerState, setInvSellerState] = useState('27');
+  // TAB 3: GST Tax Invoice PDF Generator
+  const [invSellerName, setInvSellerName] = useState('Agni Volt Electronics');
+  const [invSellerGstin, setInvSellerGstin] = useState('10AABCU9603R1ZM');
+  const [invSellerState, setInvSellerState] = useState('10');
   const [invNumber, setInvNumber] = useState('INV-2026-1042');
   const [invDate, setInvDate] = useState(new Date().toISOString().slice(0, 10));
   const [invBuyerName, setInvBuyerName] = useState('Rohan Sharma (Sample Customer)');
@@ -57,14 +57,19 @@ export default function FinanceGstSuite() {
   const [invGstRate, setInvGstRate] = useState(18);
   const [invDownloadedToast, setInvDownloadedToast] = useState(false);
 
-  // --- TAB 4: GSTIN Validator State ---
-  const [gstinInput, setGstinInput] = useState('27AABCU9603R1ZM');
+  // TAB 4: GSTIN Validator
+  const [gstinInput, setGstinInput] = useState('10AABCU9603R1ZM');
 
-  // --- TAB 5: HSN Finder State ---
+  // TAB 5: HSN Finder
   const [hsnQuery, setHsnQuery] = useState('');
   const [hsnCategory, setHsnCategory] = useState('All');
 
-  // Computed Profit Margin Waterfall (Tab 1)
+  useEffect(() => {
+    if (!invDownloadedToast) return;
+    const t = setTimeout(() => setInvDownloadedToast(false), 3000);
+    return () => clearTimeout(t);
+  }, [invDownloadedToast]);
+
   const marginStats = useMemo(() => {
     const sp = Math.max(0, Number(sellingPrice) || 0);
     const cost = Math.max(0, Number(cogs) || 0);
@@ -78,7 +83,6 @@ export default function FinanceGstSuite() {
     const shippingPlusFeeGst = shipFixed + feeGst;
     const estimatedBankSettlement = sp - commissionAmt - shippingPlusFeeGst;
 
-    // Product GST included in customer selling price minus Input Tax Credit on marketplace fees
     const taxableProductValue = sp / (1 + rate / 100);
     const outputProductGst = sp - taxableProductValue;
     const netOutputGstLiability = Math.max(0, outputProductGst - feeGst);
@@ -98,14 +102,13 @@ export default function FinanceGstSuite() {
     };
   }, [sellingPrice, cogs, commissionPct, shippingFixedFee, packagingAds, gstSlab]);
 
-  // Computed GST & TCS Breakdown (Tab 2)
   const gstTcsStats = useMemo(() => {
     const amt = Math.max(0, Number(gstAmountInput) || 0);
     const rate = Number(gstRateTab2) || 0;
     const baseTaxable = gstMode === 'exclusive' ? amt : amt / (1 + rate / 100);
     const totalGst = gstMode === 'exclusive' ? (amt * rate) / 100 : amt - baseTaxable;
     const grandTotal = baseTaxable + totalGst;
-    const tcsDeduction = baseTaxable * 0.005; // 0.5% Sec 52 TCS
+    const tcsDeduction = baseTaxable * 0.005;
 
     return {
       baseTaxable,
@@ -118,10 +121,8 @@ export default function FinanceGstSuite() {
     };
   }, [gstAmountInput, gstMode, gstRateTab2, supplyType]);
 
-  // GSTIN Validation Result (Tab 4)
   const gstinResult = useMemo(() => validateGstinFormat(gstinInput), [gstinInput]);
 
-  // Filtered HSN List (Tab 5)
   const filteredHsn = useMemo(() => {
     const q = hsnQuery.trim().toLowerCase();
     return COMMON_ECOM_HSN_CODES.filter((item) => {
@@ -152,7 +153,6 @@ export default function FinanceGstSuite() {
     const isIntra = invSellerState === invBuyerState;
     const grandTotal = taxable + totalTax;
 
-    // Header Banner
     doc.setFillColor(124, 58, 237);
     doc.rect(36, 36, 523, 54, 'F');
     doc.setTextColor(255, 255, 255);
@@ -162,7 +162,6 @@ export default function FinanceGstSuite() {
     doc.setFontSize(10);
     doc.text(`Invoice #: ${invNumber}  |  Date: ${invDate}`, 350, 68);
 
-    // Seller & Buyer Blocks
     doc.setTextColor(15, 23, 42);
     doc.setFontSize(10);
     doc.text('SOLD BY:', 40, 118);
@@ -186,7 +185,6 @@ export default function FinanceGstSuite() {
     );
     doc.text(`Supply Type: ${isIntra ? 'Intra-State (CGST + SGST)' : 'Inter-State (IGST)'}`, 320, 165);
 
-    // Line Item Header
     doc.setFillColor(245, 243, 255);
     doc.rect(36, 195, 523, 26, 'F');
     doc.setFont('helvetica', 'bold');
@@ -198,7 +196,6 @@ export default function FinanceGstSuite() {
     doc.text(`GST (${rate}%)`, 450, 212);
     doc.text('Total (₹)', 505, 212);
 
-    // Line Item Row
     doc.setFont('helvetica', 'normal');
     doc.text((invItemDesc || 'Product').slice(0, 38), 44, 242);
     doc.text(invHsn || '85371000', 255, 242);
@@ -210,7 +207,6 @@ export default function FinanceGstSuite() {
 
     doc.line(36, 262, 559, 262);
 
-    // Tax Summary Box
     let yCursor = 290;
     doc.setFont('helvetica', 'normal');
     doc.text(`Taxable Value: ₹${taxable.toFixed(2)}`, 380, yCursor);
@@ -234,7 +230,6 @@ export default function FinanceGstSuite() {
 
     doc.save(`SellGst-Pro_${invNumber}.pdf`);
     setInvDownloadedToast(true);
-    setTimeout(() => setInvDownloadedToast(false), 3000);
   };
 
   const formatINR = (num) =>
@@ -244,8 +239,7 @@ export default function FinanceGstSuite() {
     })}`;
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-      {/* Header */}
+    <div className="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 py-8 w-full">
       <div className="mb-6">
         <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-100 text-purple-700 text-[11px] font-extrabold uppercase tracking-wider mb-2">
           100% FREE FOREVER • NO SIGNUP NEEDED
@@ -257,11 +251,10 @@ export default function FinanceGstSuite() {
           Seller Finance, Profit Margin, GST &amp; Invoice Utilities
         </h1>
         <p className="text-xs sm:text-sm text-slate-600 mt-1.5">
-          Calculate marketplace profit margins, GST &amp; TCS deductions, generate printable GST Tax Invoices, validate GSTINs &amp; search HSN codes.
+          Calculate marketplace profit margins across all 8+ portals, GST &amp; TCS deductions, generate printable GST Tax Invoices, validate GSTINs &amp; search HSN codes.
         </p>
       </div>
 
-      {/* 5 Suite Pill Tabs */}
       <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-3 mb-5">
         {SUITE_TABS.map((tab) => {
           const Icon = tab.icon;
@@ -284,11 +277,7 @@ export default function FinanceGstSuite() {
         })}
       </div>
 
-      {/* Marked-Box Studio Container */}
-      <div className="studio-workspace p-5 sm:p-7">
-        {/* =============================================================== */}
-        {/* TAB 1: ECOMMERCE PROFIT MARGIN & SELLING PRICE CALCULATOR       */}
-        {/* =============================================================== */}
+      <div className="studio-workspace p-4 sm:p-7">
         {activeTab === 'margin' && (
           <div className="space-y-5 animate-fade-up">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -396,7 +385,6 @@ export default function FinanceGstSuite() {
               </div>
             </div>
 
-            {/* Live Waterfall Breakdown (Mirrors Screenshot) */}
             <div className="pt-3 border-t border-slate-100 divide-y divide-slate-100 text-xs sm:text-sm">
               <div className="py-2.5 flex items-center justify-between">
                 <span className="text-slate-600 font-medium">
@@ -442,7 +430,6 @@ export default function FinanceGstSuite() {
               </div>
             </div>
 
-            {/* Highlighted Bottom Profit / ROI Strip */}
             <div
               className={`p-4 rounded-2xl flex items-center justify-between ${
                 marginStats.trueNetProfit >= 0
@@ -459,9 +446,6 @@ export default function FinanceGstSuite() {
           </div>
         )}
 
-        {/* =============================================================== */}
-        {/* TAB 2: GST & SEC 52 TCS CALCULATOR                              */}
-        {/* =============================================================== */}
         {activeTab === 'gst_tcs' && (
           <div className="space-y-5 animate-fade-up">
             <div>
@@ -572,9 +556,6 @@ export default function FinanceGstSuite() {
           </div>
         )}
 
-        {/* =============================================================== */}
-        {/* TAB 3: GST INVOICE PDF GENERATOR (100% BROWSER RAM)             */}
-        {/* =============================================================== */}
         {activeTab === 'invoice_pdf' && (
           <div className="space-y-5 animate-fade-up">
             <div>
@@ -762,9 +743,6 @@ export default function FinanceGstSuite() {
           </div>
         )}
 
-        {/* =============================================================== */}
-        {/* TAB 4: 15-CHARACTER INDIAN GSTIN VALIDATOR                      */}
-        {/* =============================================================== */}
         {activeTab === 'gstin_check' && (
           <div className="space-y-5 animate-fade-up max-w-2xl">
             <div>
@@ -785,7 +763,7 @@ export default function FinanceGstSuite() {
                 value={gstinInput}
                 onChange={(e) => setGstinInput(e.target.value.toUpperCase())}
                 maxLength={15}
-                placeholder="27AABCU9603R1ZM"
+                placeholder="10AABCU9603R1ZM"
                 className="w-full px-4 py-3 rounded-xl border-2 border-purple-200 focus:border-purple-600 font-mono text-base font-extrabold tracking-wider uppercase outline-none"
               />
             </div>
@@ -822,9 +800,6 @@ export default function FinanceGstSuite() {
           </div>
         )}
 
-        {/* =============================================================== */}
-        {/* TAB 5: ECOMMERCE HSN CODE & GST SLAB FINDER                     */}
-        {/* =============================================================== */}
         {activeTab === 'hsn_finder' && (
           <div className="space-y-4 animate-fade-up">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -850,22 +825,28 @@ export default function FinanceGstSuite() {
             </div>
 
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
-              {['All', 'Electronics', 'Home & Kitchen', 'Apparel', 'Beauty & Care', 'Bags & Travel'].map(
-                (cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setHsnCategory(cat)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-extrabold shrink-0 transition ${
-                      hsnCategory === cat
-                        ? 'bg-purple-600 text-white'
-                        : 'bg-slate-100 text-slate-700 hover:bg-purple-50'
-                    }`}
-                  >
-                    {cat}
-                  </button>
-                )
-              )}
+              {[
+                'All',
+                'Electronics',
+                'Home & Kitchen',
+                'Apparel',
+                'Beauty & Care',
+                'Quick Commerce & FMCG',
+                'Bags & Travel',
+              ].map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setHsnCategory(cat)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-extrabold shrink-0 transition ${
+                    hsnCategory === cat
+                      ? 'bg-purple-600 text-white'
+                      : 'bg-slate-100 text-slate-700 hover:bg-purple-50'
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
             </div>
 
             <div className="overflow-x-auto">
