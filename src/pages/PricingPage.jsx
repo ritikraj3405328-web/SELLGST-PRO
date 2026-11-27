@@ -13,6 +13,7 @@ import {
   Copy,
   AlertTriangle,
   QrCode,
+  Bell,
 } from 'lucide-react';
 import {
   DEFAULT_PRICING_PLANS,
@@ -24,6 +25,10 @@ import {
   dispatchColorfulEmail,
 } from '../firebase/config';
 import { buildAdminLeadAlertTemplate } from '../utils/emailTemplates';
+import {
+  requestBrowserNotificationPermission,
+  getBrowserNotificationStatus,
+} from '../utils/pushNotifier';
 
 export default function PricingPage({ currentUser, systemConfig, onOpenAuth, onUserUpdated }) {
   const [plans, setPlans] = useState(DEFAULT_PRICING_PLANS);
@@ -37,6 +42,7 @@ export default function PricingPage({ currentUser, systemConfig, onOpenAuth, onU
   const [upiCopied, setUpiCopied] = useState(false);
   const [submittingPayment, setSubmittingPayment] = useState(false);
   const [paymentModalError, setPaymentModalError] = useState('');
+  const [notifPermission, setNotifPermission] = useState(() => getBrowserNotificationStatus());
 
   const navigate = useNavigate();
   const activeCfg = { ...DEFAULT_SYSTEM_CONFIG, ...(systemConfig || {}) };
@@ -51,7 +57,6 @@ export default function PricingPage({ currentUser, systemConfig, onOpenAuth, onU
     });
   }, []);
 
-  // Generate Dynamic UPI Intent QR Code whenever a paid plan modal opens
   useEffect(() => {
     if (!selectedPaidPlan) {
       setUpiQrDataUrl('');
@@ -79,11 +84,17 @@ export default function PricingPage({ currentUser, systemConfig, onOpenAuth, onU
   }, [selectedPaidPlan, receiverUpi, receiverName]);
 
   const lockInfo = currentUser ? evaluatePlanLockStatus(currentUser) : null;
+  const hasPendingPayment = Boolean(currentUser?.paymentPending && currentUser?.pendingUtr);
 
   const handleCopyUpi = () => {
     navigator.clipboard?.writeText(receiverUpi).catch(() => {});
     setUpiCopied(true);
     setTimeout(() => setUpiCopied(false), 2500);
+  };
+
+  const handleEnablePushAlerts = async () => {
+    const perm = await requestBrowserNotificationPermission();
+    setNotifPermission(perm);
   };
 
   const handleSelectPlan = async (plan) => {
@@ -98,7 +109,6 @@ export default function PricingPage({ currentUser, systemConfig, onOpenAuth, onU
       return;
     }
 
-    // Free Trial Plan activates cleanly without payment
     if (Number(plan.price) === 0) {
       setActivatingId(plan.id);
       try {
@@ -119,7 +129,14 @@ export default function PricingPage({ currentUser, systemConfig, onOpenAuth, onU
       return;
     }
 
-    // Paid Plans open Manual UPI QR & UTR Verification Modal
+    // Block opening duplicate payment modal if user already has a pending UTR under review
+    if (hasPendingPayment) {
+      setStatusBanner(
+        `Your payment for ${currentUser.pendingPlanName} (UTR: ${currentUser.pendingUtr}) is already submitted and pending Admin approval.`
+      );
+      return;
+    }
+
     setUtrInput('');
     setSelectedPaidPlan(plan);
   };
@@ -127,10 +144,14 @@ export default function PricingPage({ currentUser, systemConfig, onOpenAuth, onU
   const handleSubmitUtrForApproval = async (e) => {
     e.preventDefault();
     setPaymentModalError('');
-    if (!selectedPaidPlan || !currentUser) return;
+    if (!selectedPaidPlan || !currentUser || submittingPayment) return;
 
     setSubmittingPayment(true);
     try {
+      // Ask user for push notification permission so they get instant alert upon Admin approval
+      const perm = await requestBrowserNotificationPermission();
+      setNotifPermission(perm);
+
       const req = await submitManualPaymentRequest({
         userId: currentUser.userId,
         name: currentUser.name,
@@ -151,7 +172,6 @@ export default function PricingPage({ currentUser, systemConfig, onOpenAuth, onU
       };
       if (onUserUpdated) onUserUpdated(updatedProfile);
 
-      // Alert Admin via Email about pending UPI payment
       const adminEmail = activeCfg.adminAlertEmail || 'ritikraj3405328@gmail.com';
       await dispatchColorfulEmail({
         to: adminEmail,
@@ -171,7 +191,7 @@ export default function PricingPage({ currentUser, systemConfig, onOpenAuth, onU
 
       setSelectedPaidPlan(null);
       setStatusBanner(
-        `Payment UTR (${req.utrNumber}) submitted for ${selectedPaidPlan.name}! Admin will verify & unlock your dashboard shortly.`
+        `UTR ${req.utrNumber} submitted for ${selectedPaidPlan.name}! Status is now PENDING — you will receive an instant notification & auto-unlock as soon as Admin approves.`
       );
     } catch (err) {
       setPaymentModalError(err?.message || 'Please enter a valid UTR number.');
@@ -182,7 +202,6 @@ export default function PricingPage({ currentUser, systemConfig, onOpenAuth, onU
 
   return (
     <div className="bg-white w-full">
-      {/* Header */}
       <section className="hero-purple-glow border-b border-purple-100 py-12 sm:py-16">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
           <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-purple-100 text-purple-700 text-xs font-extrabold uppercase tracking-wider mb-3">
@@ -201,9 +220,9 @@ export default function PricingPage({ currentUser, systemConfig, onOpenAuth, onU
               <span className="text-slate-600">Current Plan:</span>
               <strong className="text-purple-700">{currentUser.planName || 'Starter Free'}</strong>
               <span className="text-slate-300">•</span>
-              {currentUser.paymentPending ? (
+              {hasPendingPayment ? (
                 <span className="text-amber-700 font-extrabold">
-                  ⏳ Approval Pending (UTR: {currentUser.pendingUtr})
+                  ⏳ Pending Approval (UTR: {currentUser.pendingUtr})
                 </span>
               ) : lockInfo?.isLocked ? (
                 <span className="text-red-600 font-extrabold inline-flex items-center gap-1">
@@ -218,6 +237,39 @@ export default function PricingPage({ currentUser, systemConfig, onOpenAuth, onU
           )}
         </div>
       </section>
+
+      {/* Pending Payment Lock Notice */}
+      {hasPendingPayment && (
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6">
+          <div className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-300 text-amber-950 text-xs sm:text-sm font-bold flex flex-wrap items-center justify-between gap-3">
+            <span className="flex items-center gap-2">
+              <Clock className="w-5 h-5 text-amber-600 shrink-0" />
+              <span>
+                Pending Verification: <strong>{currentUser.pendingPlanName}</strong> (UTR:{' '}
+                <code>{currentUser.pendingUtr}</code>). Duplicate UTR submission is locked until Admin reviews this request.
+              </span>
+            </span>
+            <div className="flex items-center gap-2">
+              {notifPermission !== 'granted' && notifPermission !== 'unsupported' && (
+                <button
+                  type="button"
+                  onClick={handleEnablePushAlerts}
+                  className="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5"
+                >
+                  <Bell className="w-3.5 h-3.5" /> Enable Instant Push Alert
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => navigate('/dashboard')}
+                className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold transition"
+              >
+                Go to Dashboard →
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {statusBanner && (
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6">
@@ -247,6 +299,9 @@ export default function PricingPage({ currentUser, systemConfig, onOpenAuth, onU
               lockInfo &&
               !lockInfo.isLocked;
             const isAnnual = plan.id === 'enterprise_annual' || Number(plan.durationDays) >= 365;
+            const isThisPlanPending =
+              hasPendingPayment &&
+              (currentUser.pendingPlanName === plan.name || Number(plan.price) > 0);
 
             return (
               <div
@@ -315,10 +370,12 @@ export default function PricingPage({ currentUser, systemConfig, onOpenAuth, onU
 
                 <button
                   type="button"
-                  disabled={activatingId === plan.id}
+                  disabled={activatingId === plan.id || (Number(plan.price) > 0 && isThisPlanPending)}
                   onClick={() => handleSelectPlan(plan)}
-                  className={`mt-6 w-full py-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition disabled:opacity-60 ${
-                    plan.popular
+                  className={`mt-6 w-full py-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition disabled:opacity-65 ${
+                    Number(plan.price) > 0 && isThisPlanPending
+                      ? 'bg-amber-100 text-amber-900 border border-amber-300 cursor-not-allowed'
+                      : plan.popular
                       ? 'bg-purple-600 hover:bg-purple-700 text-white shadow-md shadow-purple-200'
                       : isAnnual
                       ? 'bg-slate-950 hover:bg-purple-700 text-white shadow-md'
@@ -327,6 +384,10 @@ export default function PricingPage({ currentUser, systemConfig, onOpenAuth, onU
                 >
                   {activatingId === plan.id ? (
                     'Activating...'
+                  ) : Number(plan.price) > 0 && isThisPlanPending ? (
+                    <>
+                      <Clock className="w-3.5 h-3.5" /> Pending Approval
+                    </>
                   ) : isCurrentActive ? (
                     <>
                       <Check className="w-4 h-4" /> Extend Cycle
@@ -342,9 +403,7 @@ export default function PricingPage({ currentUser, systemConfig, onOpenAuth, onU
           })}
         </div>
 
-        {/* ================================================================= */}
-        {/* COMPLETE 5-PLAN FEATURE COMPARISON CHART (MOBILE + DESKTOP)       */}
-        {/* ================================================================= */}
+        {/* COMPLETE 5-PLAN FEATURE COMPARISON CHART */}
         <div className="mt-14 saas-card p-5 sm:p-7 border-purple-200">
           <div className="mb-5">
             <span className="text-[11px] font-extrabold uppercase tracking-wider text-purple-600">
@@ -450,7 +509,6 @@ export default function PricingPage({ currentUser, systemConfig, onOpenAuth, onU
           </div>
         </div>
 
-        {/* Bottom Guarantee Strip */}
         <div className="mt-10 saas-card p-6 sm:p-8 border-purple-200 bg-purple-50/40 grid grid-cols-1 md:grid-cols-3 gap-6">
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center shrink-0">
@@ -475,7 +533,7 @@ export default function PricingPage({ currentUser, systemConfig, onOpenAuth, onU
                 Admin-Verified UPI Activation
               </h3>
               <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                Pay via any UPI app (GPay, PhonePe, Paytm, Navi) and submit your 12-digit UTR number for fast verification.
+                Pay via any UPI app (GPay, PhonePe, Paytm, Navi) and submit your 12-digit UTR number once for instant approval notification.
               </p>
             </div>
           </div>
@@ -496,9 +554,7 @@ export default function PricingPage({ currentUser, systemConfig, onOpenAuth, onU
         </div>
       </section>
 
-      {/* =================================================================== */}
-      {/* MANUAL UPI QR & UTR VERIFICATION MODAL (DARK-MODE QR ISOLATED)      */}
-      {/* =================================================================== */}
+      {/* MANUAL UPI QR & UTR VERIFICATION MODAL */}
       {selectedPaidPlan && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/65 backdrop-blur-sm animate-fade-up">
           <div className="relative w-full max-w-md bg-white rounded-3xl border border-purple-200 shadow-2xl overflow-hidden max-h-[92vh] overflow-y-auto">
@@ -512,7 +568,7 @@ export default function PricingPage({ currentUser, systemConfig, onOpenAuth, onU
                 <X className="w-4 h-4" />
               </button>
               <div className="text-[11px] font-extrabold uppercase tracking-wider text-purple-200">
-                INSTANT UPI PAYMENT • MANUAL ADMIN APPROVAL
+                INSTANT UPI PAYMENT • ONE-TIME UTR SUBMISSION
               </div>
               <h3 className="text-lg font-extrabold mt-0.5">
                 {selectedPaidPlan.name} — ₹{Number(selectedPaidPlan.price).toLocaleString('en-IN')}
@@ -530,7 +586,6 @@ export default function PricingPage({ currentUser, systemConfig, onOpenAuth, onU
                 </div>
               )}
 
-              {/* Pure White Isolated QR Container so phone camera scans even in Dark Mode */}
               <div className="print-safe-white p-4 rounded-2xl border-2 border-purple-200 text-center space-y-2">
                 <div className="text-[11px] font-extrabold uppercase text-purple-700">
                   Scan with GPay / PhonePe / Paytm / Navi
@@ -575,12 +630,12 @@ export default function PricingPage({ currentUser, systemConfig, onOpenAuth, onU
                   minLength={6}
                   maxLength={32}
                   value={utrInput}
-                  onChange={(e) => setUtrInput(e.target.value.toUpperCase())}
+                  onChange={(e) => setUtrInput(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
                   placeholder="e.g. 633189402154"
                   className="w-full px-3.5 py-2.5 rounded-xl border-2 border-purple-300 focus:border-purple-600 font-mono text-sm font-extrabold uppercase outline-none"
                 />
                 <p className="text-[11px] text-slate-500 mt-1">
-                  After payment, copy the 12-digit UTR from your UPI receipt and submit below. Admin approves within minutes.
+                  Each UTR can only be submitted once. After submitting, your status changes to Pending and you receive an instant push notification upon approval.
                 </p>
               </div>
 
