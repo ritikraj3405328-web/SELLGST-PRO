@@ -10,32 +10,33 @@ import {
   Lock,
   ArrowRight,
   MessageCircle,
+  FileCheck2,
 } from 'lucide-react';
 import { MARKETPLACES_LIST } from '../data/mockAnalytics';
-import { evaluatePlanLockStatus } from '../firebase/config';
+import { evaluatePlanLockStatus, DEFAULT_SYSTEM_CONFIG } from '../firebase/config';
 
 const THEME_STORAGE_KEY = 'sellgst_pro_theme_mode_v1';
 
 export const MEGA_TOOLS_CATEGORIES = [
   {
     id: 'ecommerce',
-    category: 'ECOMMERCE TOOLS',
+    category: 'ECOMMERCE TOOLS (ALL 8+ PORTALS)',
     catIcon: './images/cat-ecommerce.webp',
     items: [
       {
         title: 'Amazon FBA Label Generator',
-        desc: 'Print-ready FNSKU barcode labels with 12 templates',
+        desc: 'Print-ready scannable FNSKU labels with 12 templates',
         path: '/tools/amazon-fba-label',
         iconImg: './images/amazon-fba-label.webp',
       },
       {
-        title: 'Amazon Label Cropper & Sorter',
-        desc: 'Crop, sort & clean Amazon shipping labels',
+        title: 'Amazon & Blinkit Label Cropper',
+        desc: 'Crop, sort & clean Amazon / Blinkit shipping labels',
         path: '/tools/flipkart-amazon-cropper',
         iconImg: './images/amazon-label-cropper.webp',
       },
       {
-        title: 'Flipkart Label Sorter',
+        title: 'Flipkart Label Sorter & Crop',
         desc: 'Group Flipkart labels by SKU & remove invoice',
         path: '/tools/flipkart-amazon-cropper',
         iconImg: './images/flipkart-label-sorter.webp',
@@ -68,15 +69,15 @@ export const MEGA_TOOLS_CATEGORIES = [
   },
   {
     id: 'finance',
-    category: 'SELLER FINANCE & INVOICING',
+    category: 'GSTR-1, GSTR-3B & FINANCE',
     catIcon: './images/cat-finance.webp',
     items: [
       {
-        title: '4-Step GSTR-1 JSON Filing Studio',
-        desc: '20+ rules scan & Negative B2CS protection',
+        title: 'GSTR-1 + GSTR-3B Filing Studio',
+        desc: '20+ rules scan, Negative B2CS guard & 3B ITC summary',
         path: '/tools/gstr1-filing',
         iconImg: './images/excel.webp',
-        badge: 'NEW',
+        badge: 'GSTR-1 & 3B',
       },
       {
         title: 'Profit Margin Calculator',
@@ -85,13 +86,13 @@ export const MEGA_TOOLS_CATEGORIES = [
         iconImg: './images/estimate-profit-margin.webp',
       },
       {
-        title: 'GST Calculator',
-        desc: 'Add or remove GST & compute Sec 52 TCS',
+        title: 'GST & Sec 52 TCS Calculator',
+        desc: 'Add/remove GST & compute eCommerce TCS',
         path: '/tools/finance-gst-suite?tab=gst_tcs',
         iconImg: './images/gst-calculator.webp',
       },
       {
-        title: 'GST Invoice Generator',
+        title: 'GST Tax Invoice Generator',
         desc: 'Make GST-ready tax invoices as PDF',
         path: '/tools/finance-gst-suite?tab=invoice_pdf',
         iconImg: './images/invoice-generator.webp',
@@ -140,7 +141,7 @@ export const MEGA_TOOLS_CATEGORIES = [
         iconImg: './images/meesho-qr-sticker.webp',
       },
       {
-        title: 'SKU ID Generator',
+        title: 'SKU ID & Scannable Barcode Sheet',
         desc: 'Standardize SKU codes & print barcode sheets',
         path: '/tools/image-sku-studio?tab=sku_barcode',
         iconImg: './images/dashboard.webp',
@@ -149,7 +150,7 @@ export const MEGA_TOOLS_CATEGORIES = [
   },
   {
     id: 'pdf',
-    category: 'PDF & DOCUMENT TOOLS',
+    category: '15-IN-1 PDF & DOCUMENT TOOLS',
     catIcon: './images/cat-pdf.webp',
     items: [
       { title: 'Merge PDF', desc: 'Combine multiple invoices into one PDF', path: '/tools/pdf-toolkit?tool=merge', iconImg: './images/pdf-merge.webp' },
@@ -164,17 +165,16 @@ export const MEGA_TOOLS_CATEGORIES = [
       { title: 'Edit PDF', desc: 'Stamp text notes & labels onto PDFs', path: '/tools/pdf-toolkit?tool=edit', iconImg: './images/pdf-edit.webp' },
       { title: 'Redact PDF', desc: 'Black-out sensitive text or prices', path: '/tools/pdf-toolkit?tool=redact', iconImg: './images/pdf-redact.webp' },
       { title: 'Compare PDF', desc: 'Compare page counts & size of 2 PDFs', path: '/tools/pdf-toolkit?tool=compare', iconImg: './images/pdf-compare.webp' },
-      { title: 'Image to PDF', desc: 'Bundle JPG/PNG photos into A4 PDF', path: '/tools/pdf-toolkit?tool=images_to_pdf', iconImg: './images/image-to-pdf.webp' },
+      { title: 'Image to PDF', desc: 'Bundle JPG/PNG/WebP photos into A4 PDF', path: '/tools/pdf-toolkit?tool=images_to_pdf', iconImg: './images/image-to-pdf.webp' },
       { title: 'PDF to JPG', desc: 'Render PDF pages as JPG images', path: '/tools/pdf-toolkit?tool=pdf_to_jpg', iconImg: './images/pdf-to-jpg.webp' },
       { title: 'PDF to PNG', desc: 'Render PDF pages as crisp PNGs', path: '/tools/pdf-toolkit?tool=pdf_to_png', iconImg: './images/pdf-to-png.webp' },
     ],
   },
 ];
 
-export default function Navbar({ currentUser, onOpenAuth, onLogout }) {
+export default function Navbar({ currentUser, systemConfig, onOpenAuth, onLogout }) {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [activeDropdown, setActiveDropdown] = useState(null); // 'marketplaces' | 'tools' | null
-  // Default is strictly Light Mode (false); switches to Dark Mode only when toggled
+  const [activeDropdown, setActiveDropdown] = useState(null);
   const [isDarkMode, setIsDarkMode] = useState(() => {
     try {
       return localStorage.getItem(THEME_STORAGE_KEY) === 'dark';
@@ -185,7 +185,8 @@ export default function Navbar({ currentUser, onOpenAuth, onLogout }) {
 
   const navigate = useNavigate();
   const lockStatus = currentUser ? evaluatePlanLockStatus(currentUser) : null;
-  const whatsappNumber = import.meta.env.VITE_SUPPORT_WHATSAPP || '919800000000';
+  const activeCfg = { ...DEFAULT_SYSTEM_CONFIG, ...(systemConfig || {}) };
+  const whatsappNumber = String(activeCfg.supportWhatsapp || '919661692365').replace(/\D/g, '');
 
   useEffect(() => {
     const root = document.documentElement;
@@ -203,12 +204,12 @@ export default function Navbar({ currentUser, onOpenAuth, onLogout }) {
   };
 
   return (
-    <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200/80">
+    <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200/80 w-full">
       {/* Top Promo Strip */}
       <div className="purple-band-gradient text-white text-center px-3 py-1.5 text-[11px] sm:text-xs font-semibold">
         <span className="inline-flex items-center gap-1.5 flex-wrap justify-center">
-          <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-          <span>Free tools • Reconciliation from ₹199</span>
+          <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+          <span>32+ Free RAM Tools • GSTR-1 &amp; GSTR-3B • Plans from ₹199</span>
           <button
             type="button"
             onClick={() => navigate('/sample-report')}
@@ -220,7 +221,7 @@ export default function Navbar({ currentUser, onOpenAuth, onLogout }) {
       </div>
 
       {/* Main Navigation Row */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2">
         {/* Brand Logo */}
         <Link
           to="/"
@@ -228,7 +229,7 @@ export default function Navbar({ currentUser, onOpenAuth, onLogout }) {
             setActiveDropdown(null);
             setMobileOpen(false);
           }}
-          className="flex items-center gap-2.5 shrink-0"
+          className="flex items-center gap-2 sm:gap-2.5 shrink-0"
         >
           <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-purple-600 to-purple-800 text-white flex items-center justify-center font-display font-extrabold text-lg shadow-sm">
             S
@@ -253,13 +254,13 @@ export default function Navbar({ currentUser, onOpenAuth, onLogout }) {
               onClick={() =>
                 setActiveDropdown(activeDropdown === 'marketplaces' ? null : 'marketplaces')
               }
-              className="px-3.5 py-2 rounded-xl text-sm font-semibold text-slate-700 hover:text-purple-700 hover:bg-purple-50/70 inline-flex items-center gap-1 transition"
+              className="px-3 py-2 rounded-xl text-sm font-semibold text-slate-700 hover:text-purple-700 hover:bg-purple-50/70 inline-flex items-center gap-1 transition"
             >
               Marketplaces <ChevronDown className="w-4 h-4 opacity-75" />
             </button>
 
             {activeDropdown === 'marketplaces' && (
-              <div className="absolute left-0 top-full pt-2 w-[540px] z-50 animate-fade-up">
+              <div className="absolute left-0 top-full pt-2 w-[min(540px,calc(100vw-2rem))] z-50 animate-fade-up">
                 <div className="bg-white rounded-2xl border border-purple-100 shadow-saas-lg p-4">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-purple-600 px-2 mb-2.5">
                     Automated Payment &amp; Return Reconciliation (8 Marketplaces)
@@ -292,7 +293,7 @@ export default function Navbar({ currentUser, onOpenAuth, onLogout }) {
             )}
           </div>
 
-          {/* Full 32-Tool Mega-Menu with Real .webp Icons */}
+          {/* Viewport-Safe Full 32-Tool Mega-Menu */}
           <div
             className="relative"
             onMouseEnter={() => setActiveDropdown('tools')}
@@ -300,56 +301,56 @@ export default function Navbar({ currentUser, onOpenAuth, onLogout }) {
             <button
               type="button"
               onClick={() => setActiveDropdown(activeDropdown === 'tools' ? null : 'tools')}
-              className="px-3.5 py-2 rounded-xl text-sm font-semibold text-slate-700 hover:text-purple-700 hover:bg-purple-50/70 inline-flex items-center gap-1 transition"
+              className="px-3 py-2 rounded-xl text-sm font-semibold text-slate-700 hover:text-purple-700 hover:bg-purple-50/70 inline-flex items-center gap-1 transition"
             >
               Free Tools{' '}
               <span className="text-[10px] font-extrabold bg-purple-100 text-purple-700 px-1.5 py-0.5 rounded-full">
-                32
+                32+
               </span>
               <ChevronDown className="w-4 h-4 opacity-75" />
             </button>
 
             {activeDropdown === 'tools' && (
-              <div className="absolute -left-48 top-full pt-2 w-[880px] z-50 animate-fade-up">
-                <div className="bg-white rounded-2xl border border-purple-200 shadow-saas-lg p-5 max-h-[82vh] overflow-y-auto">
+              <div className="fixed left-1/2 -translate-x-1/2 top-[96px] w-[min(920px,calc(100vw-2rem))] z-50 animate-fade-up">
+                <div className="bg-white rounded-2xl border border-purple-200 shadow-saas-lg p-5 max-h-[80vh] overflow-y-auto">
                   <div className="grid grid-cols-3 gap-5">
                     {/* Column 1: Ecommerce Tools + Product Images & Branding */}
                     <div className="space-y-4">
-                      {MEGA_TOOLS_CATEGORIES.filter((c) => c.id === 'ecommerce' || c.id === 'branding').map(
-                        (group) => (
-                          <div key={group.id}>
-                            <div className="flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-wider text-purple-700 mb-2 px-1.5">
-                              <img
-                                src={group.catIcon}
-                                alt=""
-                                loading="eager"
-                                className="w-4 h-4 rounded object-contain"
-                              />
-                              <span>{group.category}</span>
-                            </div>
-                            <div className="space-y-1">
-                              {group.items.map((tool) => (
-                                <Link
-                                  key={tool.title}
-                                  to={tool.path}
-                                  onClick={() => setActiveDropdown(null)}
-                                  className="flex items-center gap-2.5 p-1.5 rounded-xl hover:bg-purple-50/80 transition group"
-                                >
-                                  <img
-                                    src={tool.iconImg}
-                                    alt=""
-                                    loading="eager"
-                                    className="w-6 h-6 rounded-lg object-contain shrink-0 bg-slate-50 p-0.5 border border-slate-100"
-                                  />
-                                  <span className="text-xs font-semibold text-slate-800 group-hover:text-purple-700 truncate">
-                                    {tool.title}
-                                  </span>
-                                </Link>
-                              ))}
-                            </div>
+                      {MEGA_TOOLS_CATEGORIES.filter(
+                        (c) => c.id === 'ecommerce' || c.id === 'branding'
+                      ).map((group) => (
+                        <div key={group.id}>
+                          <div className="flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-wider text-purple-700 mb-2 px-1.5">
+                            <img
+                              src={group.catIcon}
+                              alt=""
+                              loading="eager"
+                              className="w-4 h-4 rounded object-contain"
+                            />
+                            <span>{group.category}</span>
                           </div>
-                        )
-                      )}
+                          <div className="space-y-1">
+                            {group.items.map((tool) => (
+                              <Link
+                                key={tool.title}
+                                to={tool.path}
+                                onClick={() => setActiveDropdown(null)}
+                                className="flex items-center gap-2.5 p-1.5 rounded-xl hover:bg-purple-50/80 transition group"
+                              >
+                                <img
+                                  src={tool.iconImg}
+                                  alt=""
+                                  loading="eager"
+                                  className="w-6 h-6 rounded-lg object-contain shrink-0 bg-slate-50 p-0.5 border border-slate-100"
+                                />
+                                <span className="text-xs font-semibold text-slate-800 group-hover:text-purple-700 truncate">
+                                  {tool.title}
+                                </span>
+                              </Link>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
                     </div>
 
                     {/* Column 2 & 3: Finance + All 15 PDF Tools */}
@@ -383,7 +384,7 @@ export default function Navbar({ currentUser, onOpenAuth, onLogout }) {
                                   <div className="text-xs font-bold text-slate-800 group-hover:text-purple-700 truncate flex items-center gap-1.5">
                                     <span>{tool.title}</span>
                                     {tool.badge && (
-                                      <span className="text-[9px] font-extrabold bg-emerald-100 text-emerald-700 px-1.5 rounded">
+                                      <span className="text-[9px] font-extrabold bg-emerald-100 text-emerald-700 px-1.5 rounded shrink-0">
                                         {tool.badge}
                                       </span>
                                     )}
@@ -433,13 +434,15 @@ export default function Navbar({ currentUser, onOpenAuth, onLogout }) {
 
                   {/* Bottom Mega-Menu Trust Strip */}
                   <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
-                    <span>✓ 100% free &nbsp;•&nbsp; 🔒 No signup &nbsp;•&nbsp; 🇮🇳 Made for Indian sellers</span>
+                    <span>
+                      ✓ 100% free &nbsp;•&nbsp; 🔒 No signup &nbsp;•&nbsp; 🇮🇳 Made for Indian sellers
+                    </span>
                     <Link
-                      to="/tools/thermal-qr-studio"
+                      to="/tools/gstr1-filing"
                       onClick={() => setActiveDropdown(null)}
                       className="font-extrabold text-purple-700 hover:underline"
                     >
-                      View all 32 free tools →
+                      Open GSTR-1 &amp; GSTR-3B Studio →
                     </Link>
                   </div>
                 </div>
@@ -448,9 +451,23 @@ export default function Navbar({ currentUser, onOpenAuth, onLogout }) {
           </div>
 
           <NavLink
+            to="/tools/gstr1-filing"
+            className={({ isActive }) =>
+              `px-3 py-2 rounded-xl text-sm font-semibold transition inline-flex items-center gap-1.5 ${
+                isActive
+                  ? 'text-purple-700 bg-purple-50'
+                  : 'text-slate-700 hover:text-purple-700 hover:bg-purple-50/70'
+              }`
+            }
+          >
+            <FileCheck2 className="w-3.5 h-3.5 text-purple-600" />
+            GSTR-1 &amp; 3B
+          </NavLink>
+
+          <NavLink
             to="/sample-report"
             className={({ isActive }) =>
-              `px-3.5 py-2 rounded-xl text-sm font-semibold transition ${
+              `px-3 py-2 rounded-xl text-sm font-semibold transition ${
                 isActive
                   ? 'text-purple-700 bg-purple-50'
                   : 'text-slate-700 hover:text-purple-700 hover:bg-purple-50/70'
@@ -463,7 +480,7 @@ export default function Navbar({ currentUser, onOpenAuth, onLogout }) {
           <NavLink
             to="/pricing"
             className={({ isActive }) =>
-              `px-3.5 py-2 rounded-xl text-sm font-semibold transition ${
+              `px-3 py-2 rounded-xl text-sm font-semibold transition ${
                 isActive
                   ? 'text-purple-700 bg-purple-50'
                   : 'text-slate-700 hover:text-purple-700 hover:bg-purple-50/70'
@@ -474,9 +491,8 @@ export default function Navbar({ currentUser, onOpenAuth, onLogout }) {
           </NavLink>
         </nav>
 
-        {/* Right Actions: Theme Toggle (theme-toggle.png) + WhatsApp + Auth */}
-        <div className="flex items-center gap-2">
-          {/* 1-Click Light / Dark Mode Switcher using theme-toggle.png */}
+        {/* Right Actions: Theme Toggle + Live WhatsApp + Auth */}
+        <div className="flex items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={toggleThemeMode}
@@ -497,7 +513,7 @@ export default function Navbar({ currentUser, onOpenAuth, onLogout }) {
             target="_blank"
             rel="noopener noreferrer"
             title="WhatsApp Support"
-            className="hidden sm:inline-flex w-9 h-9 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 items-center justify-center transition"
+            className="hidden sm:inline-flex w-9 h-9 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 items-center justify-center transition shrink-0"
           >
             <MessageCircle className="w-4 h-4" />
           </a>
@@ -531,7 +547,7 @@ export default function Navbar({ currentUser, onOpenAuth, onLogout }) {
                 <button
                   type="button"
                   onClick={() => onOpenAuth('login')}
-                  className="px-4 py-2 rounded-xl text-sm font-bold text-slate-700 hover:text-purple-700 hover:bg-purple-50 transition"
+                  className="px-3.5 py-2 rounded-xl text-sm font-bold text-slate-700 hover:text-purple-700 hover:bg-purple-50 transition"
                 >
                   Login
                 </button>
@@ -551,16 +567,16 @@ export default function Navbar({ currentUser, onOpenAuth, onLogout }) {
             type="button"
             onClick={() => setMobileOpen((v) => !v)}
             aria-label="Toggle Menu"
-            className="lg:hidden p-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-purple-50"
+            className="lg:hidden p-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-purple-50 shrink-0"
           >
             {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
         </div>
       </div>
 
-      {/* Mobile Navigation Drawer (All 32 Tools with Real .webp Icons) */}
+      {/* Mobile & Tablet Navigation Drawer */}
       {mobileOpen && (
-        <div className="lg:hidden bg-white border-t border-slate-200 px-4 py-4 space-y-5 max-h-[84vh] overflow-y-auto shadow-2xl">
+        <div className="lg:hidden bg-white border-t border-slate-200 px-4 py-4 space-y-5 max-h-[82vh] overflow-y-auto shadow-2xl">
           <div className="flex flex-wrap gap-2">
             {currentUser ? (
               <>
@@ -608,7 +624,14 @@ export default function Navbar({ currentUser, onOpenAuth, onLogout }) {
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-3 gap-2">
+            <Link
+              to="/tools/gstr1-filing"
+              onClick={() => setMobileOpen(false)}
+              className="p-2.5 rounded-xl bg-purple-600 text-white text-xs font-extrabold text-center"
+            >
+              📑 GSTR-1 &amp; 3B
+            </Link>
             <Link
               to="/sample-report"
               onClick={() => setMobileOpen(false)}
@@ -621,7 +644,7 @@ export default function Navbar({ currentUser, onOpenAuth, onLogout }) {
               onClick={() => setMobileOpen(false)}
               className="p-2.5 rounded-xl bg-purple-50 text-purple-800 text-xs font-bold text-center"
             >
-              💎 Pricing Plans
+              💎 Pricing
             </Link>
           </div>
 
@@ -631,7 +654,7 @@ export default function Navbar({ currentUser, onOpenAuth, onLogout }) {
                 <img src={group.catIcon} alt="" className="w-4 h-4 object-contain" />
                 <span>{group.category}</span>
               </div>
-              <div className="space-y-1.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                 {group.items.map((tool) => (
                   <Link
                     key={tool.title}
@@ -655,7 +678,7 @@ export default function Navbar({ currentUser, onOpenAuth, onLogout }) {
             <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">
               8 Marketplaces
             </div>
-            <div className="grid grid-cols-2 gap-1.5">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
               {MARKETPLACES_LIST.map((mp) => (
                 <Link
                   key={mp.id}
