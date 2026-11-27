@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 import QRCode from 'qrcode';
+import * as pdfjsLib from 'pdfjs-dist';
 import {
   Plus,
   Save,
@@ -20,13 +21,29 @@ import {
   triggerBlobDownload,
 } from '../utils/pdfEngine';
 
-const SAVED_MEESHO_STORES_KEY = 'sellgst_pro_meesho_stores_v1';
+const SAVED_MEESHO_STORES_KEY = 'sellgst_pro_meesho_stores_v2';
 
 function slugifyStoreName(name) {
   return String(name || '')
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9]/g, '');
+}
+
+async function extractPageTextsFromPdf(buffer) {
+  try {
+    const task = pdfjsLib.getDocument({ data: buffer.slice(0) });
+    const pdf = await task.promise;
+    const out = [];
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const page = await pdf.getPage(i);
+      const tc = await page.getTextContent();
+      out.push(tc.items.map((it) => it.str || '').join(' ').toLowerCase());
+    }
+    return out;
+  } catch {
+    return [];
+  }
 }
 
 export default function MeeshoQrStudio() {
@@ -40,7 +57,7 @@ export default function MeeshoQrStudio() {
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
       }
     } catch {
-      // ignore storage errors
+      // ignore
     }
     return [
       {
@@ -67,7 +84,6 @@ export default function MeeshoQrStudio() {
     storeUrl: 'https://www.meesho.com/',
   };
 
-  // Render live QR preview for the first configured store
   useEffect(() => {
     let mounted = true;
     QRCode.toDataURL(primaryStore.storeUrl || 'https://www.meesho.com/', {
@@ -203,7 +219,6 @@ export default function MeeshoQrStudio() {
       const fontBold = await outDoc.embedFont(StandardFonts.HelveticaBold);
       const fontRegular = await outDoc.embedFont(StandardFonts.Helvetica);
 
-      // Pre-render QR PNG bytes for each configured store account
       const storeQrAssets = await Promise.all(
         validStores.map(async (st) => {
           const dataUrl = await QRCode.toDataURL(st.storeUrl.trim(), {
@@ -216,6 +231,7 @@ export default function MeeshoQrStudio() {
           const qrImage = await outDoc.embedPng(pngBytes);
           return {
             storeName: (st.storeName || 'MEESHO VERIFIED STORE').trim(),
+            matchKey: String(st.storeName || '').trim().toLowerCase(),
             storeUrl: st.storeUrl.trim(),
             qrImage,
           };
@@ -227,12 +243,25 @@ export default function MeeshoQrStudio() {
       for (const fileItem of activeBuffers) {
         const srcDoc = await PDFDocument.load(fileItem.buffer, { ignoreEncryption: true });
         const pages = srcDoc.getPages();
+        const pageTexts = await extractPageTextsFromPdf(fileItem.buffer);
 
         for (let pIdx = 0; pIdx < pages.length; pIdx++) {
           const page = pages[pIdx];
+          const rawPageText = pageTexts[pIdx] || '';
+
+          // Skip continuation invoice-only pages if "Removes extra invoice pages" is enabled
+          if (
+            removeExtraInvoicePages &&
+            rawPageText.includes('tax invoice') &&
+            !rawPageText.includes('deliver to') &&
+            !rawPageText.includes('awb') &&
+            !rawPageText.includes('courier')
+          ) {
+            continue;
+          }
+
           const { width, height } = page.getSize();
 
-          // Crop top shipping label area (removes bottom invoice & continuation clutter when enabled)
           const cropBox = removeExtraInvoicePages
             ? {
                 left: width * 0.02,
@@ -251,7 +280,6 @@ export default function MeeshoQrStudio() {
           const cropW = cropBox.right - cropBox.left;
           const cropH = cropBox.top - cropBox.bottom;
 
-          // Output on crisp 4x6 Thermal Page (288 x 432 pt)
           const PAGE_W = 288;
           const PAGE_H = 432;
           const outPage = outDoc.addPage([PAGE_W, PAGE_H]);
@@ -269,10 +297,11 @@ export default function MeeshoQrStudio() {
             height: drawH,
           });
 
-          // Match store account (rotates cleanly across multi-account batches)
-          const storeAsset = storeQrAssets[stampedCount % storeQrAssets.length];
+          // Auto-match store name from label text; fallback to primary configured store
+          const matchedStore =
+            storeQrAssets.find((st) => st.matchKey && rawPageText.includes(st.matchKey)) ||
+            storeQrAssets[0];
 
-          // Bottom-Center Store QR + Name Card
           outPage.drawRectangle({
             x: 10,
             y: 10,
@@ -283,14 +312,14 @@ export default function MeeshoQrStudio() {
             borderWidth: 1.2,
           });
 
-          outPage.drawImage(storeAsset.qrImage, {
+          outPage.drawImage(matchedStore.qrImage, {
             x: 18,
             y: 18,
             width: 74,
             height: 74,
           });
 
-          outPage.drawText(storeAsset.storeName.toUpperCase().slice(0, 26), {
+          outPage.drawText(matchedStore.storeName.toUpperCase().slice(0, 26), {
             x: 102,
             y: 74,
             size: 9.5,
@@ -306,7 +335,7 @@ export default function MeeshoQrStudio() {
             color: rgb(0.06, 0.09, 0.16),
           });
 
-          outPage.drawText(storeAsset.storeUrl.slice(0, 34), {
+          outPage.drawText(matchedStore.storeUrl.slice(0, 34), {
             x: 102,
             y: 44,
             size: 7,
@@ -343,8 +372,7 @@ export default function MeeshoQrStudio() {
   };
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-      {/* Centered Header (Matches Screenshot 21) */}
+    <div className="max-w-4xl mx-auto px-3 sm:px-6 lg:px-8 py-8 w-full">
       <div className="text-center max-w-2xl mx-auto mb-7">
         <Link
           to="/tools/thermal-qr-studio"
@@ -396,8 +424,7 @@ export default function MeeshoQrStudio() {
         </div>
       )}
 
-      {/* Marked-Box Multi-Step Studio Container */}
-      <div className="studio-workspace p-5 sm:p-7 space-y-6">
+      <div className="studio-workspace p-4 sm:p-7 space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
           <div>
             <h2 className="text-sm sm:text-base font-extrabold text-slate-900 flex items-center gap-2">
@@ -419,7 +446,6 @@ export default function MeeshoQrStudio() {
           </button>
         </div>
 
-        {/* 3 Feature Highlight Pills */}
         <div className="flex flex-wrap gap-2 text-[11px] font-bold">
           <span className="px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
             ● 100% free &amp; private
@@ -438,8 +464,7 @@ export default function MeeshoQrStudio() {
           </label>
         </div>
 
-        {/* STEP 1: ADD YOUR MEESHO STORE ACCOUNTS */}
-        <div className="saas-card p-5 border-slate-200 space-y-4">
+        <div className="saas-card p-4 sm:p-5 border-slate-200 space-y-4">
           <div className="flex items-start justify-between gap-3">
             <div>
               <div className="flex items-center gap-2">
@@ -457,7 +482,7 @@ export default function MeeshoQrStudio() {
             </div>
 
             {liveQrPreviewUrl && (
-              <div className="hidden sm:flex flex-col items-center p-2 rounded-xl bg-white border border-purple-200 shrink-0">
+              <div className="print-safe-white hidden sm:flex flex-col items-center p-2 rounded-xl border border-purple-200 shrink-0">
                 <img
                   src={liveQrPreviewUrl}
                   alt="Live Meesho QR"
@@ -534,8 +559,7 @@ export default function MeeshoQrStudio() {
           </div>
         </div>
 
-        {/* STEP 2: UPLOAD YOUR MEESHO LABELS */}
-        <div className="saas-card p-5 border-slate-200 space-y-3.5">
+        <div className="saas-card p-4 sm:p-5 border-slate-200 space-y-3.5">
           <div className="flex items-center gap-2">
             <span className="w-6 h-6 rounded-full bg-purple-600 text-white text-xs font-extrabold flex items-center justify-center shrink-0">
               2
@@ -576,8 +600,7 @@ export default function MeeshoQrStudio() {
           </p>
         </div>
 
-        {/* STEP 3: APPLY, MERGE & DOWNLOAD */}
-        <div className="saas-card p-5 border-purple-200 bg-purple-50/40 space-y-3.5">
+        <div className="saas-card p-4 sm:p-5 border-purple-200 bg-purple-50/40 space-y-3.5">
           <div className="flex items-center gap-2">
             <span className="w-6 h-6 rounded-full bg-purple-600 text-white text-xs font-extrabold flex items-center justify-center shrink-0">
               3
@@ -602,7 +625,6 @@ export default function MeeshoQrStudio() {
         </div>
       </div>
 
-      {/* Bottom Guide & FAQ */}
       <div className="mt-10 space-y-6">
         <div className="saas-card p-6">
           <h3 className="font-display text-base font-extrabold text-slate-900 mb-3">
