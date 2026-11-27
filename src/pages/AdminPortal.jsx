@@ -22,11 +22,19 @@ import {
   Plus,
   Trash2,
   KeyRound,
+  CreditCard,
+  Settings,
+  Check,
+  X,
+  Phone,
+  Database,
 } from 'lucide-react';
 import {
   generateSingleDigitMathQuiz,
   verifySingleDigitMathQuiz,
   verifyAdminCredentials,
+  updateMasterAdminPassword,
+  validateStrongPassword,
   checkRateLimit,
   recordFailedAttempt,
   clearRateLimit,
@@ -36,50 +44,112 @@ import {
 } from '../utils/security';
 import {
   DEFAULT_PRICING_PLANS,
+  DEFAULT_SYSTEM_CONFIG,
   fetchLivePricing,
   saveLivePricing,
+  fetchLiveSystemConfig,
+  saveLiveSystemConfig,
   fetchAllSellersForAdmin,
+  deleteSellerAccount,
+  fetchPaymentRequestsForAdmin,
+  processPaymentApproval,
   fetchTrafficLogsForAdmin,
   getLocalEmailOutbox,
   evaluatePlanLockStatus,
   upsertSellerProfile,
+  dispatchColorfulEmail,
+  ensureFirebaseAdminSession,
+  auth,
 } from '../firebase/config';
+import {
+  buildOtpEmailTemplate,
+  buildPaymentApprovedTemplate,
+} from '../utils/emailTemplates';
 
-export default function AdminPortal() {
+export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
   const [isAuthenticated, setIsAuthenticated] = useState(() => validateAdminSessionToken());
 
-  // --- HIGHLY SECURE 3-FACTOR ADMIN LOGIN STATE ---
+  // --- 4-LAYER ADMIN GATE STATE (Credentials -> Mandatory Email OTP / Password Reset) ---
+  const [gateView, setGateView] = useState('credentials'); // 'credentials' | 'otp' | 'reset_form' | 'reset_otp'
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [mathQuiz, setMathQuiz] = useState(() => generateSingleDigitMathQuiz());
   const [quizAnswer, setQuizAnswer] = useState('');
   const [loginError, setLoginError] = useState('');
+  const [loginInfo, setLoginInfo] = useState('');
   const [verifying, setVerifying] = useState(false);
 
-  // --- ADMIN DASHBOARD STATE ---
-  const [activeTab, setActiveTab] = useState('analytics');
+  // Admin Email OTP & Reset State
+  const [adminOtpInput, setAdminOtpInput] = useState('');
+  const [generatedAdminOtp, setGeneratedAdminOtp] = useState('');
+  const [adminOtpExpiry, setAdminOtpExpiry] = useState(0);
+  const [otpSecondsLeft, setOtpSecondsLeft] = useState(0);
+  const [verifiedUsername, setVerifiedUsername] = useState('admin');
+  const [newResetPassword, setNewResetPassword] = useState('');
+  const [confirmResetPassword, setConfirmResetPassword] = useState('');
+
+  // --- ADMIN CONSOLE DASHBOARD STATE ---
+  const [activeTab, setActiveTab] = useState('approvals');
   const [sellers, setSellers] = useState([]);
+  const [paymentRequests, setPaymentRequests] = useState([]);
   const [trafficLogs, setTrafficLogs] = useState([]);
   const [emailLogs, setEmailLogs] = useState([]);
   const [pricingPlans, setPricingPlans] = useState(DEFAULT_PRICING_PLANS);
+  const [liveSettings, setLiveSettings] = useState({
+    ...DEFAULT_SYSTEM_CONFIG,
+    ...(systemConfig || {}),
+  });
   const [loadingData, setLoadingData] = useState(false);
+
+  // Cloud Firebase Auth Sync State (for Firestore Rules Master Admin access)
+  const [fbSyncPass, setFbSyncPass] = useState('');
+  const [fbConnected, setFbConnected] = useState(() => Boolean(auth?.currentUser));
 
   const [trafficFilter, setTrafficFilter] = useState('ALL');
   const [savingPricing, setSavingPricing] = useState(false);
-  const [pricingSavedToast, setPricingSavedToast] = useState('');
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [toastMsg, setToastMsg] = useState('');
   const [previewEmail, setPreviewEmail] = useState(null);
+
+  const masterEmail = (
+    liveSettings.adminAlertEmail ||
+    import.meta.env.VITE_ADMIN_ALERT_EMAIL ||
+    'ritikraj3405328@gmail.com'
+  ).trim();
+
+  const triggerToast = (msg) => {
+    setToastMsg(msg);
+  };
+
+  useEffect(() => {
+    if (!toastMsg) return;
+    const t = setTimeout(() => setToastMsg(''), 4500);
+    return () => clearTimeout(t);
+  }, [toastMsg]);
 
   const refreshQuiz = () => {
     setMathQuiz(generateSingleDigitMathQuiz());
     setQuizAnswer('');
   };
 
-  // Auto-lock Admin Console if session expires or is tampered with
+  // OTP Countdown Timer
+  useEffect(() => {
+    if (!adminOtpExpiry || (gateView !== 'otp' && gateView !== 'reset_otp')) return;
+    const timer = setInterval(() => {
+      const rem = Math.max(0, Math.ceil((adminOtpExpiry - Date.now()) / 1000));
+      setOtpSecondsLeft(rem);
+      if (rem === 0) clearInterval(timer);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [adminOtpExpiry, gateView]);
+
+  // Auto-lock Admin Console if session expires (20-min idle)
   useEffect(() => {
     if (!isAuthenticated) return;
     const guardInterval = setInterval(() => {
       if (!validateAdminSessionToken()) {
         setIsAuthenticated(false);
+        setGateView('credentials');
         refreshQuiz();
       }
     }, 30000);
@@ -89,15 +159,23 @@ export default function AdminPortal() {
   const loadAdminData = async () => {
     setLoadingData(true);
     try {
-      const [livePlans, allUsers, logs] = await Promise.all([
+      const [livePlans, cfg, allUsers, payReqs, logs] = await Promise.all([
         fetchLivePricing(),
+        fetchLiveSystemConfig(),
         fetchAllSellersForAdmin(),
+        fetchPaymentRequestsForAdmin(),
         fetchTrafficLogsForAdmin(),
       ]);
       if (Array.isArray(livePlans) && livePlans.length) setPricingPlans(livePlans);
+      if (cfg) {
+        setLiveSettings(cfg);
+        if (onSystemConfigUpdated) onSystemConfigUpdated(cfg);
+      }
       setSellers(allUsers || []);
+      setPaymentRequests(payReqs || []);
       setTrafficLogs(logs || []);
       setEmailLogs(getLocalEmailOutbox());
+      setFbConnected(Boolean(auth?.currentUser));
     } finally {
       setLoadingData(false);
     }
@@ -109,11 +187,38 @@ export default function AdminPortal() {
     }
   }, [isAuthenticated]);
 
-  const handleAdminLogin = async (e) => {
+  // Helper: Send 6-Digit Admin Security OTP to Master Email
+  const sendAdminSecurityOtp = async (purposeLabel, emailType) => {
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    const expires = Date.now() + 5 * 60 * 1000;
+    setGeneratedAdminOtp(code);
+    setAdminOtpExpiry(expires);
+    setOtpSecondsLeft(300);
+    setAdminOtpInput('');
+
+    const htmlBody = buildOtpEmailTemplate({
+      otp: code,
+      email: masterEmail,
+      expiryMinutes: 5,
+      purpose: purposeLabel,
+    });
+
+    await dispatchColorfulEmail({
+      to: masterEmail,
+      subject: `🔐 SellGst-Pro Admin OTP: ${code} (${purposeLabel})`,
+      type: emailType,
+      htmlBody,
+      meta: { role: 'master_admin' },
+    });
+  };
+
+  // Step 1 & 2: Verify Math Quiz + Salted Admin Password -> Dispatch Mandatory Email OTP
+  const handleAdminCredentialSubmit = async (e) => {
     e.preventDefault();
     setLoginError('');
+    setLoginInfo('');
 
-    const rateKey = 'admin_portal_login_gate_v2';
+    const rateKey = 'admin_portal_login_gate_v3';
     const rateStatus = checkRateLimit(rateKey);
     if (rateStatus.blocked) {
       const mins = Math.ceil(rateStatus.retryAfterSeconds / 60);
@@ -121,7 +226,6 @@ export default function AdminPortal() {
       return;
     }
 
-    // Factor 1: Verify Single-Digit + Single-Digit Math Quiz First
     if (!verifySingleDigitMathQuiz(mathQuiz, quizAnswer)) {
       const updatedRate = recordFailedAttempt(rateKey);
       refreshQuiz();
@@ -133,7 +237,6 @@ export default function AdminPortal() {
       return;
     }
 
-    // Factor 2 & 3: Verify Admin Username + Salted Slow-Hash Password
     setVerifying(true);
     try {
       const validCreds = await verifyAdminCredentials({ username, password });
@@ -148,9 +251,114 @@ export default function AdminPortal() {
         return;
       }
 
-      clearRateLimit(rateKey);
-      createAdminSessionToken(username);
-      setIsAuthenticated(true);
+      // Silently connect Firebase Auth session if password matches Firebase Admin Auth
+      const fbOk = await ensureFirebaseAdminSession(masterEmail, password);
+      if (fbOk) setFbConnected(true);
+
+      // Dispatch Mandatory 6-Digit Email OTP before unlocking console
+      await sendAdminSecurityOtp('Master Admin Console Login', 'ADMIN_LOGIN_OTP');
+      setVerifiedUsername(username.trim() || 'admin');
+      setGateView('otp');
+      setLoginInfo(`6-digit login OTP sent to ${masterEmail}. Check Inbox or Spam.`);
+    } catch (err) {
+      setLoginError(err?.message || 'Verification failed. Check email webhook configuration.');
+    } finally {
+      setVerifying(false);
+    }
+  };
+
+  // Step 3: Verify 6-Digit Admin Login OTP
+  const handleVerifyAdminLoginOtp = (e) => {
+    e.preventDefault();
+    setLoginError('');
+
+    const cleanCode = String(adminOtpInput).trim();
+    if (cleanCode.length !== 6) {
+      setLoginError('Please enter the 6-digit OTP sent to your email.');
+      return;
+    }
+    if (Date.now() > adminOtpExpiry) {
+      setLoginError('Admin OTP expired. Click "Resend OTP" below.');
+      return;
+    }
+
+    const rateKey = 'admin_portal_otp_gate_v3';
+    const rateStatus = checkRateLimit(rateKey);
+    if (rateStatus.blocked) {
+      setLoginError('Too many wrong OTP attempts. Locked for 15 minutes.');
+      return;
+    }
+
+    if (cleanCode !== generatedAdminOtp) {
+      const updated = recordFailedAttempt(rateKey);
+      setLoginError(
+        updated.blocked
+          ? 'Maximum OTP attempts reached. Locked for 15 minutes.'
+          : `Incorrect OTP. ${updated.remainingAttempts} attempt(s) remaining.`
+      );
+      return;
+    }
+
+    clearRateLimit('admin_portal_login_gate_v3');
+    clearRateLimit(rateKey);
+    createAdminSessionToken(verifiedUsername);
+    setIsAuthenticated(true);
+  };
+
+  // Step 4A: Start Forgot / Reset Admin Password Flow
+  const handleStartAdminPasswordReset = async (e) => {
+    e.preventDefault();
+    setLoginError('');
+    setLoginInfo('');
+
+    const passCheck = validateStrongPassword(newResetPassword);
+    if (!passCheck.valid) {
+      setLoginError(passCheck.message);
+      return;
+    }
+    if (newResetPassword !== confirmResetPassword) {
+      setLoginError('New password and confirm password do not match.');
+      return;
+    }
+
+    setVerifying(true);
+    try {
+      await sendAdminSecurityOtp('Master Admin Password Reset', 'ADMIN_RESET_OTP');
+      setGateView('reset_otp');
+      setLoginInfo(`Password reset OTP sent to ${masterEmail}. Enter it below to save new password.`);
+    } catch (err) {
+      setLoginError(err?.message || 'Could not send reset OTP.');
+    } finally {
+      setVerifying(false);
+    }
+  };
+
+  // Step 4B: Verify Reset OTP & Save New Salted Bcrypt Password Hash
+  const handleCompleteAdminPasswordReset = async (e) => {
+    e.preventDefault();
+    setLoginError('');
+
+    const cleanCode = String(adminOtpInput).trim();
+    if (cleanCode.length !== 6 || cleanCode !== generatedAdminOtp) {
+      setLoginError('Invalid 6-digit reset OTP.');
+      return;
+    }
+    if (Date.now() > adminOtpExpiry) {
+      setLoginError('Reset OTP expired. Please request a fresh OTP.');
+      return;
+    }
+
+    setVerifying(true);
+    try {
+      await updateMasterAdminPassword(newResetPassword, 'admin');
+      setNewResetPassword('');
+      setConfirmResetPassword('');
+      setPassword('');
+      setGateView('credentials');
+      refreshQuiz();
+      setLoginInfo('Master Admin Password reset successfully! Login with your new password.');
+    } catch (err) {
+      setLoginError(err?.message || 'Failed to update password hash.');
     } finally {
       setVerifying(false);
     }
@@ -159,10 +367,166 @@ export default function AdminPortal() {
   const handleAdminLogout = () => {
     destroyAdminSessionToken();
     setIsAuthenticated(false);
+    setGateView('credentials');
     setUsername('');
     setPassword('');
     refreshQuiz();
   };
+
+  const handleManualCloudSync = async (e) => {
+    e.preventDefault();
+    if (!fbSyncPass) return;
+    const ok = await ensureFirebaseAdminSession(masterEmail, fbSyncPass);
+    if (ok) {
+      setFbConnected(true);
+      setFbSyncPass('');
+      triggerToast('Connected to Firebase Cloud Master Admin session!');
+      loadAdminData();
+    } else {
+      triggerToast('Firebase Auth password did not match. Check your Firebase Auth password.');
+    }
+  };
+
+  // Approve or Reject UPI Payment Request
+  const handlePaymentDecision = async (req, approve) => {
+    await processPaymentApproval(req, approve);
+
+    if (approve && req.email) {
+      const expiryDateStr = new Date(
+        Date.now() + (Number(req.durationDays) || 30) * 24 * 60 * 60 * 1000
+      ).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+
+      await dispatchColorfulEmail({
+        to: req.email,
+        subject: `✅ Payment Approved: ${req.planName} Unlocked!`,
+        type: 'PAYMENT_APPROVED',
+        htmlBody: buildPaymentApprovedTemplate({
+          name: req.name,
+          planName: req.planName,
+          amount: req.amount,
+          utrNumber: req.utrNumber,
+          expiryDateStr,
+        }),
+        meta: { userId: req.userId, utrNumber: req.utrNumber },
+      });
+    }
+
+    await loadAdminData();
+    triggerToast(
+      approve
+        ? `Approved UTR ${req.utrNumber}! ${req.planName} unlocked for ${req.name}.`
+        : `Rejected payment request (UTR: ${req.utrNumber}).`
+    );
+  };
+
+  // Unlock (+30d / +365d) or Lock Seller
+  const handleToggleSellerLock = async (seller, daysToAdd = 30) => {
+    const currentLock = evaluatePlanLockStatus(seller).isLocked;
+    const now = Date.now();
+    const updated = await upsertSellerProfile(seller.userId, {
+      planLocked: !currentLock,
+      planExpiryMs: currentLock ? now + daysToAdd * 24 * 60 * 60 * 1000 : now - 60 * 1000,
+      lockEmailSent: !currentLock,
+      paymentPending: false,
+    });
+    setSellers((prev) =>
+      prev.map((item) => (item.userId === seller.userId ? { ...item, ...updated } : item))
+    );
+    triggerToast(
+      currentLock
+        ? `Unlocked ${seller.name} for +${daysToAdd} days!`
+        : `Locked ${seller.name}'s subscription.`
+    );
+  };
+
+  // Delete Seller Account
+  const handleDeleteSeller = async (seller) => {
+    const confirmed = window.confirm(
+      `Delete seller "${seller.name}" (${seller.email}) permanently?`
+    );
+    if (!confirmed) return;
+    await deleteSellerAccount(seller.userId, seller.email);
+    setSellers((prev) => prev.filter((item) => item.userId !== seller.userId));
+    triggerToast(`Deleted seller account: ${seller.email}`);
+  };
+
+  // Pricing Editor Helpers
+  const updatePlanField = (idx, field, value) => {
+    setPricingPlans((prev) =>
+      prev.map((p, i) => (i === idx ? { ...p, [field]: value } : p))
+    );
+  };
+
+  const updatePlanFeature = (planIdx, featIdx, value) => {
+    setPricingPlans((prev) =>
+      prev.map((p, i) => {
+        if (i !== planIdx) return p;
+        const nextFeats = [...(p.features || [])];
+        nextFeats[featIdx] = value;
+        return { ...p, features: nextFeats };
+      })
+    );
+  };
+
+  const addPlanFeature = (planIdx) => {
+    setPricingPlans((prev) =>
+      prev.map((p, i) =>
+        i === planIdx ? { ...p, features: [...(p.features || []), 'New included feature'] } : p
+      )
+    );
+  };
+
+  const removePlanFeature = (planIdx, featIdx) => {
+    setPricingPlans((prev) =>
+      prev.map((p, i) => {
+        if (i !== planIdx) return p;
+        return {
+          ...p,
+          features: (p.features || []).filter((_, fI) => fI !== featIdx),
+        };
+      })
+    );
+  };
+
+  const handleSavePricingOneClick = async () => {
+    setSavingPricing(true);
+    try {
+      await saveLivePricing(pricingPlans);
+      triggerToast('Live Pricing (all 5 plans) published immediately across website!');
+    } catch (err) {
+      triggerToast(`Save error: ${err?.message || 'Check Firebase connection'}`);
+    } finally {
+      setSavingPricing(false);
+    }
+  };
+
+  const handleSaveSystemSettings = async (e) => {
+    e.preventDefault();
+    setSavingSettings(true);
+    try {
+      const cleaned = {
+        ...liveSettings,
+        supportWhatsapp: String(liveSettings.supportWhatsapp || '').replace(/\D/g, ''),
+        adminAlertEmail: String(liveSettings.adminAlertEmail || '').trim(),
+        supportEmail: String(liveSettings.supportEmail || '').trim(),
+        upiId: String(liveSettings.upiId || '').trim(),
+        upiPayeeName: String(liveSettings.upiPayeeName || 'SellGst-Pro').trim(),
+      };
+      const saved = await saveLiveSystemConfig(cleaned);
+      setLiveSettings(saved);
+      if (onSystemConfigUpdated) onSystemConfigUpdated(saved);
+      triggerToast('Support WhatsApp, Alert Email & UPI ID updated across the entire website!');
+    } catch (err) {
+      triggerToast(`Settings save warning: ${err?.message}`);
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const pendingPaymentsCount = useMemo(
+    () => paymentRequests.filter((r) => r.status === 'pending').length,
+    [paymentRequests]
+  );
 
   const trafficStats = useMemo(() => {
     const counts = {
@@ -223,77 +587,13 @@ export default function AdminPortal() {
     };
   }, [sellers, pricingPlans]);
 
-  const updatePlanField = (idx, field, value) => {
-    setPricingPlans((prev) =>
-      prev.map((p, i) => (i === idx ? { ...p, [field]: value } : p))
-    );
-  };
-
-  const updatePlanFeature = (planIdx, featIdx, value) => {
-    setPricingPlans((prev) =>
-      prev.map((p, i) => {
-        if (i !== planIdx) return p;
-        const nextFeats = [...(p.features || [])];
-        nextFeats[featIdx] = value;
-        return { ...p, features: nextFeats };
-      })
-    );
-  };
-
-  const addPlanFeature = (planIdx) => {
-    setPricingPlans((prev) =>
-      prev.map((p, i) =>
-        i === planIdx ? { ...p, features: [...(p.features || []), 'New included feature'] } : p
-      )
-    );
-  };
-
-  const removePlanFeature = (planIdx, featIdx) => {
-    setPricingPlans((prev) =>
-      prev.map((p, i) => {
-        if (i !== planIdx) return p;
-        return {
-          ...p,
-          features: (p.features || []).filter((_, fI) => fI !== featIdx),
-        };
-      })
-    );
-  };
-
-  const handleSavePricingOneClick = async () => {
-    setSavingPricing(true);
-    setPricingSavedToast('');
-    try {
-      await saveLivePricing(pricingPlans);
-      setPricingSavedToast(
-        'Live Pricing updated! Changes are immediately active on HomePage, PricingPage & Seller Dashboards.'
-      );
-      setTimeout(() => setPricingSavedToast(''), 4000);
-    } finally {
-      setSavingPricing(false);
-    }
-  };
-
-  const handleToggleSellerLock = async (seller) => {
-    const currentLock = evaluatePlanLockStatus(seller).isLocked;
-    const now = Date.now();
-    const updated = await upsertSellerProfile(seller.userId, {
-      planLocked: !currentLock,
-      planExpiryMs: currentLock ? now + 30 * 24 * 60 * 60 * 1000 : now - 60 * 1000,
-      lockEmailSent: !currentLock,
-    });
-    setSellers((prev) =>
-      prev.map((item) => (item.userId === seller.userId ? { ...item, ...updated } : item))
-    );
-  };
-
   // =========================================================================
-  // VIEW A: HIGHLY SECURE 3-FACTOR ADMIN GATE (Single-Digit + Single-Digit)
+  // VIEW A: 4-LAYER ADMIN SECURITY GATE (Credentials + Mandatory Email OTP)
   // =========================================================================
   if (!isAuthenticated) {
     return (
       <div className="min-h-screen hero-purple-glow flex items-center justify-center p-4">
-        <div className="w-full max-w-[420px] bg-white rounded-3xl border-2 border-slate-900/15 shadow-saas-lg overflow-hidden animate-fade-up">
+        <div className="w-full max-w-[430px] bg-white rounded-3xl border-2 border-slate-900/15 shadow-saas-lg overflow-hidden animate-fade-up">
           <div className="purple-band-gradient p-6 text-white">
             <Link
               to="/"
@@ -302,19 +602,19 @@ export default function AdminPortal() {
               <ArrowLeft className="w-3.5 h-3.5" /> Back to SellGst-Pro
             </Link>
             <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center">
+              <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
                 <ShieldCheck className="w-6 h-6 text-amber-300" />
               </div>
               <div>
                 <h1 className="font-display text-xl font-extrabold">Admin Security Gate</h1>
                 <p className="text-[11px] text-purple-100">
-                  3-Factor Protected • Salted Hash + Rate Limit
+                  4-Layer Protected • Salted Hash + Mandatory Email OTP
                 </p>
               </div>
             </div>
           </div>
 
-          <form onSubmit={handleAdminLogin} className="p-6 space-y-4">
+          <div className="p-6 space-y-4">
             {loginError && (
               <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold flex items-start gap-2">
                 <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -322,136 +622,376 @@ export default function AdminPortal() {
               </div>
             )}
 
-            <div>
-              <label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-500 mb-1">
-                ADMIN USERNAME
-              </label>
-              <input
-                type="text"
-                required
-                autoComplete="username"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="Enter admin username"
-                className="w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-200 focus:border-slate-950 text-sm font-semibold outline-none transition"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-500 mb-1">
-                ADMIN PASSWORD
-              </label>
-              <div className="relative">
-                <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                <input
-                  type="password"
-                  required
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••••••"
-                  className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border-2 border-slate-200 focus:border-slate-950 text-sm font-semibold outline-none transition"
-                />
+            {loginInfo && (
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-start gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <span>{loginInfo}</span>
               </div>
-            </div>
+            )}
 
-            {/* Easy Single-Digit + Single-Digit Math Quiz */}
-            <div className="p-4 rounded-2xl bg-purple-50 border-2 border-purple-200 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-extrabold uppercase tracking-wider text-purple-800 flex items-center gap-1.5">
-                  <Calculator className="w-3.5 h-3.5" /> Human Verification Quiz
-                </span>
+            {/* STEP 1: USERNAME + PASSWORD + MATH QUIZ */}
+            {gateView === 'credentials' && (
+              <form onSubmit={handleAdminCredentialSubmit} className="space-y-4">
+                <div>
+                  <label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-500 mb-1">
+                    ADMIN USERNAME OR EMAIL
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    autoComplete="username"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    placeholder="admin or ritikraj3405328@gmail.com"
+                    className="w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-200 focus:border-slate-950 text-sm font-semibold outline-none transition"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+                      ADMIN PASSWORD
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGateView('reset_form');
+                        setLoginError('');
+                        setLoginInfo('');
+                      }}
+                      className="text-[11px] font-extrabold text-purple-700 hover:underline"
+                    >
+                      Forgot / Reset Password?
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                    <input
+                      type="password"
+                      required
+                      autoComplete="current-password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="••••••••••••"
+                      className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border-2 border-slate-200 focus:border-slate-950 text-sm font-semibold outline-none transition"
+                    />
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-2xl bg-purple-50 border-2 border-purple-200 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-purple-800 flex items-center gap-1.5">
+                      <Calculator className="w-3.5 h-3.5" /> Human Verification Quiz
+                    </span>
+                    <button
+                      type="button"
+                      onClick={refreshQuiz}
+                      className="text-[11px] font-bold text-purple-700 hover:underline inline-flex items-center gap-1"
+                    >
+                      <RefreshCw className="w-3 h-3" /> Change
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-3">
+                    <div className="px-4 py-2.5 rounded-xl bg-white border border-purple-200 font-mono text-lg font-extrabold text-purple-900 shrink-0">
+                      {mathQuiz.question}
+                    </div>
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      required
+                      value={quizAnswer}
+                      onChange={(e) => setQuizAnswer(e.target.value)}
+                      placeholder="Sum"
+                      className="w-full px-3.5 py-2.5 rounded-xl border-2 border-purple-300 focus:border-purple-600 bg-white text-base font-extrabold text-slate-900 outline-none"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={verifying}
+                  className="w-full py-3.5 rounded-xl bg-slate-950 hover:bg-purple-700 text-white text-sm font-extrabold shadow-lg transition disabled:opacity-60"
+                >
+                  {verifying ? 'Sending 6-Digit Email OTP...' : 'Verify & Send Email OTP →'}
+                </button>
+              </form>
+            )}
+
+            {/* STEP 2: MANDATORY 6-DIGIT EMAIL OTP BEFORE UNLOCKING CONSOLE */}
+            {gateView === 'otp' && (
+              <form onSubmit={handleVerifyAdminLoginOtp} className="space-y-4">
+                <div className="p-4 rounded-2xl bg-purple-50 border-2 border-purple-200 text-center">
+                  <div className="text-[11px] font-extrabold uppercase text-purple-800">
+                    2-STEP GMAIL OTP VERIFICATION
+                  </div>
+                  <p className="text-xs text-slate-600 mt-1">
+                    Enter the 6-digit OTP sent to <strong>{masterEmail}</strong>
+                  </p>
+
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    required
+                    value={adminOtpInput}
+                    onChange={(e) => setAdminOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="• • • • • •"
+                    className="mt-3 w-full text-center text-2xl font-extrabold tracking-[0.45em] py-3 rounded-xl border-2 border-slate-900 focus:border-purple-600 outline-none bg-white text-slate-950 font-mono"
+                  />
+
+                  <div className="flex items-center justify-between text-[11px] text-slate-500 mt-2.5">
+                    <span>
+                      Expires in:{' '}
+                      <strong className="text-purple-700">
+                        {Math.floor(otpSecondsLeft / 60)}:
+                        {String(otpSecondsLeft % 60).padStart(2, '0')}
+                      </strong>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        sendAdminSecurityOtp('Master Admin Console Login', 'ADMIN_LOGIN_OTP').then(
+                          () => setLoginInfo(`Fresh OTP sent to ${masterEmail}.`)
+                        )
+                      }
+                      className="font-bold text-purple-700 hover:underline inline-flex items-center gap-1"
+                    >
+                      <RefreshCw className="w-3 h-3" /> Resend OTP
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full py-3.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-sm font-extrabold shadow-lg transition"
+                >
+                  Unlock Admin Console
+                </button>
+
                 <button
                   type="button"
-                  onClick={refreshQuiz}
-                  className="text-[11px] font-bold text-purple-700 hover:underline inline-flex items-center gap-1"
+                  onClick={() => {
+                    setGateView('credentials');
+                    setLoginError('');
+                    setLoginInfo('');
+                  }}
+                  className="w-full text-center text-xs font-bold text-slate-500 hover:text-slate-900"
                 >
-                  <RefreshCw className="w-3 h-3" /> Change
+                  ← Back to Password
                 </button>
-              </div>
+              </form>
+            )}
 
-              <div className="flex items-center gap-3">
-                <div className="px-4 py-2.5 rounded-xl bg-white border border-purple-200 font-mono text-lg font-extrabold text-purple-900 shrink-0">
-                  {mathQuiz.question}
+            {/* STEP 3A: RESET ADMIN PASSWORD FORM */}
+            {gateView === 'reset_form' && (
+              <form onSubmit={handleStartAdminPasswordReset} className="space-y-4">
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 font-semibold">
+                  Reset OTP will be sent strictly to <strong>{masterEmail}</strong>.
                 </div>
-                <input
-                  type="number"
-                  inputMode="numeric"
-                  required
-                  value={quizAnswer}
-                  onChange={(e) => setQuizAnswer(e.target.value)}
-                  placeholder="Sum"
-                  className="w-full px-3.5 py-2.5 rounded-xl border-2 border-purple-300 focus:border-purple-600 bg-white text-base font-extrabold text-slate-900 outline-none"
-                />
-              </div>
-            </div>
 
-            <button
-              type="submit"
-              disabled={verifying}
-              className="w-full py-3.5 rounded-xl bg-slate-950 hover:bg-purple-700 text-white text-sm font-extrabold shadow-lg transition disabled:opacity-60"
-            >
-              {verifying ? 'Verifying Security Keys...' : 'Unlock Admin Console'}
-            </button>
+                <div>
+                  <label className="block text-[11px] font-extrabold uppercase text-slate-500 mb-1">
+                    NEW ADMIN PASSWORD
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    value={newResetPassword}
+                    onChange={(e) => setNewResetPassword(e.target.value)}
+                    placeholder="Min 8 chars (letters + numbers)"
+                    className="w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-200 focus:border-purple-600 text-sm font-semibold outline-none"
+                  />
+                </div>
 
-            <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-400 text-center space-y-1">
-              <div>5-Attempt Lockout • 20-Min Idle Auto-Lock • Salted Hash</div>
+                <div>
+                  <label className="block text-[11px] font-extrabold uppercase text-slate-500 mb-1">
+                    CONFIRM NEW PASSWORD
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    value={confirmResetPassword}
+                    onChange={(e) => setConfirmResetPassword(e.target.value)}
+                    placeholder="Re-enter new password"
+                    className="w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-200 focus:border-purple-600 text-sm font-semibold outline-none"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={verifying}
+                  className="w-full py-3.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-sm font-extrabold shadow-lg transition"
+                >
+                  {verifying ? 'Sending Reset OTP...' : 'Send Reset OTP to Gmail'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGateView('credentials');
+                    setLoginError('');
+                  }}
+                  className="w-full text-center text-xs font-bold text-slate-500 hover:text-slate-900"
+                >
+                  ← Back to Login
+                </button>
+              </form>
+            )}
+
+            {/* STEP 3B: VERIFY RESET OTP */}
+            {gateView === 'reset_otp' && (
+              <form onSubmit={handleCompleteAdminPasswordReset} className="space-y-4">
+                <div className="p-4 rounded-2xl bg-purple-50 border-2 border-purple-200 text-center">
+                  <p className="text-xs text-slate-600">
+                    Enter 6-digit password reset OTP sent to <strong>{masterEmail}</strong>
+                  </p>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    required
+                    value={adminOtpInput}
+                    onChange={(e) => setAdminOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="• • • • • •"
+                    className="mt-3 w-full text-center text-2xl font-extrabold tracking-[0.45em] py-3 rounded-xl border-2 border-slate-900 bg-white font-mono"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={verifying}
+                  className="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-extrabold shadow-lg transition"
+                >
+                  {verifying ? 'Updating Password...' : 'Verify OTP & Save New Password'}
+                </button>
+              </form>
+            )}
+
+            <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-400 text-center">
+              5-Attempt Lockout • 20-Min Idle Auto-Lock • Gmail 2FA
             </div>
-          </form>
+          </div>
         </div>
       </div>
     );
   }
 
   // =========================================================================
-  // VIEW B: PLATFORM ADMINISTRATOR ANALYTICS & CONTROL PANEL
+  // VIEW B: FULL PLATFORM ADMINISTRATOR CONTROL PANEL (MOBILE + DESKTOP)
   // =========================================================================
+  const adminNavTabs = [
+    {
+      id: 'approvals',
+      label: `UPI Approvals (${pendingPaymentsCount})`,
+      icon: CreditCard,
+      highlight: pendingPaymentsCount > 0,
+    },
+    { id: 'sellers', label: `Users & Delete (${sellers.length})`, icon: Users },
+    { id: 'pricing_editor', label: 'Live Pricing (5 Plans)', icon: Tag },
+    { id: 'system_settings', label: 'Support, Email & UPI', icon: Settings },
+    { id: 'analytics', label: 'Growth & Traffic', icon: BarChart3 },
+    { id: 'dpdp_traffic', label: 'Bot & VPN Filter', icon: ShieldCheck },
+    { id: 'email_outbox', label: `Email Logs (${emailLogs.length})`, icon: Mail },
+  ];
+
   return (
-    <div className="min-h-screen bg-slate-50/70">
+    <div className="min-h-screen bg-slate-50/70 w-full">
+      {/* Top Admin Header */}
       <header className="bg-white border-b border-purple-200 sticky top-0 z-30">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-purple-700 text-white flex items-center justify-center font-display font-extrabold">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-purple-700 text-white flex items-center justify-center font-display font-extrabold shrink-0">
               A
             </div>
             <div>
-              <div className="font-display font-extrabold text-base text-slate-900 leading-tight">
-                SellGst-Pro <span className="text-purple-600">Admin Console</span>
+              <div className="font-display font-extrabold text-sm sm:text-base text-slate-900 leading-tight">
+                SellGst-Pro <span className="text-purple-600">Master Admin</span>
               </div>
               <div className="text-[11px] text-slate-500">
-                Platform Growth, DPDP Traffic Filter &amp; 1-Click Pricing Control
+                UPI Approvals, Users, Live Pricing &amp; Support Control
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={loadAdminData}
-              className="px-3 py-2 rounded-xl border border-slate-200 hover:bg-purple-50 text-xs font-bold text-slate-700 inline-flex items-center gap-1.5 transition"
+              className="px-2.5 sm:px-3 py-2 rounded-xl border border-slate-200 hover:bg-purple-50 text-xs font-bold text-slate-700 inline-flex items-center gap-1.5 transition"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loadingData ? 'animate-spin' : ''}`} />
-              <span className="hidden sm:inline">Refresh</span>
+              <span>Refresh</span>
             </button>
             <Link
               to="/"
-              className="px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700 transition"
+              className="px-2.5 sm:px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700 transition"
             >
               Live Site
             </Link>
             <button
               type="button"
               onClick={handleAdminLogout}
-              className="px-3 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 text-xs font-extrabold inline-flex items-center gap-1.5 transition"
+              className="px-2.5 sm:px-3 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 text-xs font-extrabold inline-flex items-center gap-1.5 transition"
             >
-              <LogOut className="w-3.5 h-3.5" /> Lock &amp; Exit
+              <LogOut className="w-3.5 h-3.5" /> Lock
             </button>
           </div>
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-7 space-y-6">
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+      <main className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-6 space-y-5">
+        {toastMsg && (
+          <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-bold flex items-center gap-2 animate-fade-up">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>{toastMsg}</span>
+          </div>
+        )}
+
+        {/* Cloud DB Session Helper (Shown only if Firebase Auth isn't synced yet) */}
+        {!fbConnected && (
+          <form
+            onSubmit={handleManualCloudSync}
+            className="p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <div className="flex items-start gap-2.5 text-xs text-amber-950">
+              <Database className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <div>
+                <strong>Cloud Firestore Write Sync:</strong> Enter your Firebase Auth password for{' '}
+                <code>{masterEmail}</code> so live pricing &amp; UPI approvals sync directly to Firestore.
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <input
+                type="password"
+                value={fbSyncPass}
+                onChange={(e) => setFbSyncPass(e.target.value)}
+                placeholder="Firebase Auth Password"
+                className="px-3 py-2 rounded-xl border border-amber-300 bg-white text-xs font-semibold outline-none"
+              />
+              <button
+                type="submit"
+                className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold"
+              >
+                Sync Cloud
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* Top 4 KPI Cards */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div className="saas-card p-4 border-amber-200 bg-amber-50/40">
+            <div className="text-[11px] font-bold uppercase text-amber-800 flex items-center justify-between">
+              <span>Pending UPI Approvals</span>
+              <CreditCard className="w-4 h-4 text-amber-600" />
+            </div>
+            <div className="text-2xl font-extrabold text-amber-800 mt-1">{pendingPaymentsCount}</div>
+            <div className="text-[11px] text-amber-700 font-semibold mt-0.5">
+              Awaiting UTR verification
+            </div>
+          </div>
+
           <div className="saas-card p-4 border-purple-100">
             <div className="text-[11px] font-bold uppercase text-slate-500 flex items-center justify-between">
               <span>Registered Sellers</span>
@@ -459,56 +999,38 @@ export default function AdminPortal() {
             </div>
             <div className="text-2xl font-extrabold text-slate-900 mt-1">{sellerStats.total}</div>
             <div className="text-[11px] text-emerald-700 font-semibold mt-0.5">
-              {sellerStats.activeCount} Active • {sellerStats.lockedCount} Locked (30d)
+              {sellerStats.activeCount} Active • {sellerStats.lockedCount} Locked
             </div>
           </div>
 
           <div className="saas-card p-4 border-emerald-200 bg-emerald-50/30">
             <div className="text-[11px] font-bold uppercase text-emerald-700 flex items-center justify-between">
-              <span>Active Cycle Value</span>
+              <span>Active Plan Value</span>
               <BarChart3 className="w-4 h-4 text-emerald-600" />
             </div>
             <div className="text-2xl font-extrabold text-emerald-700 mt-1">
               ₹{sellerStats.estimatedMrr.toLocaleString('en-IN')}
             </div>
-            <div className="text-[11px] text-emerald-700 mt-0.5">30-day active plans</div>
+            <div className="text-[11px] text-emerald-700 mt-0.5">Active subscriptions</div>
           </div>
 
           <div className="saas-card p-4 border-blue-200 bg-blue-50/30">
             <div className="text-[11px] font-bold uppercase text-blue-700 flex items-center justify-between">
-              <span>DPDP Verified Humans</span>
+              <span>DPDP Verified Traffic</span>
               <Globe className="w-4 h-4 text-blue-600" />
             </div>
             <div className="text-2xl font-extrabold text-blue-700 mt-1">
               {trafficStats.verifiedHuman}
             </div>
             <div className="text-[11px] text-blue-700 mt-0.5">
-              FB: {trafficStats.Facebook} • WA: {trafficStats.WhatsApp} • IG: {trafficStats.Instagram}
-            </div>
-          </div>
-
-          <div className="saas-card p-4 border-amber-200 bg-amber-50/40">
-            <div className="text-[11px] font-bold uppercase text-amber-800 flex items-center justify-between">
-              <span>Bots &amp; VPN Filtered</span>
-              <ShieldAlert className="w-4 h-4 text-amber-600" />
-            </div>
-            <div className="text-2xl font-extrabold text-amber-800 mt-1">
-              {trafficStats.botCount + trafficStats.vpnCount}
-            </div>
-            <div className="text-[11px] text-amber-800 mt-0.5">
-              {trafficStats.botCount} Bots • {trafficStats.vpnCount} VPN / Proxy
+              {trafficStats.botCount} Bots • {trafficStats.vpnCount} VPN blocked
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
-          {[
-            { id: 'analytics', label: 'Growth & Channel Overview', icon: BarChart3 },
-            { id: 'dpdp_traffic', label: 'DPDP Traffic, Bot & VPN Filter', icon: ShieldCheck },
-            { id: 'pricing_editor', label: '1-Click Live Pricing Editor', icon: Tag },
-            { id: 'sellers', label: 'Users & 30-Day Plan Lock', icon: Users },
-            { id: 'email_outbox', label: `Colorful Email Outbox (${emailLogs.length})`, icon: Mail },
-          ].map((tab) => {
+        {/* Responsive Multi-Row Grid Navigation (Never cuts off on Mobile or Desktop) */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2">
+          {adminNavTabs.map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
             return (
@@ -516,29 +1038,458 @@ export default function AdminPortal() {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`px-4 py-2.5 rounded-xl text-xs font-extrabold shrink-0 inline-flex items-center gap-1.5 transition ${
+                className={`px-3 py-2.5 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition border ${
                   active
-                    ? 'bg-purple-600 text-white shadow-sm'
-                    : 'bg-white border border-slate-200 text-slate-700 hover:bg-purple-50'
+                    ? 'bg-purple-600 border-purple-600 text-white shadow-sm'
+                    : tab.highlight
+                    ? 'bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100'
+                    : 'bg-white border-slate-200 text-slate-700 hover:bg-purple-50'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5" />
-                {tab.label}
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{tab.label}</span>
               </button>
             );
           })}
         </div>
 
+        {/* =============================================================== */}
+        {/* TAB 1: CUSTOMER UPI PAYMENT APPROVAL & REJECT QUEUE             */}
+        {/* =============================================================== */}
+        {activeTab === 'approvals' && (
+          <div className="saas-card p-4 sm:p-6 space-y-4 animate-fade-up">
+            <div>
+              <h2 className="text-base font-extrabold text-slate-900">
+                Customer UPI Payment Requests (Approve / Reject)
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Verify customer UTR numbers against your UPI app ({liveSettings.upiId}) and click Approve to unlock their plan automatically.
+              </p>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500 text-[11px] uppercase">
+                    <th className="py-2.5 pr-3">Seller Details</th>
+                    <th className="py-2.5 px-3">Selected Plan</th>
+                    <th className="py-2.5 px-3">Amount &amp; UTR</th>
+                    <th className="py-2.5 px-3">Status</th>
+                    <th className="py-2.5 pl-3 text-right">Admin Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {paymentRequests.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-8 text-center text-slate-400">
+                        No UPI payment requests submitted yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    paymentRequests.map((req) => (
+                      <tr key={req.id} className="hover:bg-purple-50/40">
+                        <td className="py-3 pr-3">
+                          <div className="font-extrabold text-slate-900">{req.name}</div>
+                          <div className="text-[11px] text-slate-500">
+                            {req.email} • {req.phone}
+                          </div>
+                        </td>
+                        <td className="py-3 px-3">
+                          <div className="font-bold text-purple-700">{req.planName}</div>
+                          <div className="text-[11px] text-slate-500">
+                            {req.durationDays || 30} Days Cycle
+                          </div>
+                        </td>
+                        <td className="py-3 px-3">
+                          <div className="font-extrabold text-slate-900">₹{req.amount}</div>
+                          <div className="font-mono text-[11px] font-bold text-slate-600">
+                            UTR: {req.utrNumber}
+                          </div>
+                        </td>
+                        <td className="py-3 px-3">
+                          {req.status === 'approved' ? (
+                            <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-extrabold">
+                              Approved ✓
+                            </span>
+                          ) : req.status === 'rejected' ? (
+                            <span className="px-2.5 py-0.5 rounded-full bg-red-100 text-red-700 font-extrabold">
+                              Rejected
+                            </span>
+                          ) : (
+                            <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 font-extrabold">
+                              Pending Review
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3 pl-3 text-right">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handlePaymentDecision(req, true)}
+                              className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold inline-flex items-center gap-1 transition"
+                            >
+                              <Check className="w-3.5 h-3.5" /> Approve
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handlePaymentDecision(req, false)}
+                              className="px-3 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-[11px] font-extrabold inline-flex items-center gap-1 transition"
+                            >
+                              <X className="w-3.5 h-3.5" /> Reject
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* =============================================================== */}
+        {/* TAB 2: USERS MANAGER (UNLOCK / LOCK / DELETE ACCOUNT)           */}
+        {/* =============================================================== */}
+        {activeTab === 'sellers' && (
+          <div className="saas-card p-4 sm:p-6 space-y-4 animate-fade-up">
+            <div>
+              <h2 className="text-base font-extrabold text-slate-900">
+                Registered Sellers — Plan Lock, Extend &amp; Delete Controls
+              </h2>
+              <p className="text-xs text-slate-500">
+                Manually unlock (+30d or +365d), lock expired plans, or delete spam seller accounts.
+              </p>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500 text-[11px] uppercase">
+                    <th className="py-2.5 pr-3">Seller &amp; Contact</th>
+                    <th className="py-2.5 px-3">Source</th>
+                    <th className="py-2.5 px-3">Plan</th>
+                    <th className="py-2.5 px-3">Cycle Status</th>
+                    <th className="py-2.5 pl-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {sellers.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-8 text-center text-slate-400">
+                        No registered seller accounts yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    sellers.map((s) => {
+                      const lockInfo = evaluatePlanLockStatus(s);
+                      return (
+                        <tr key={s.userId} className="hover:bg-purple-50/40">
+                          <td className="py-3 pr-3">
+                            <div className="font-extrabold text-slate-900">{s.name}</div>
+                            <div className="text-[11px] text-slate-500">
+                              {s.email} • {s.phone}
+                            </div>
+                          </td>
+                          <td className="py-3 px-3">
+                            <span className="px-2.5 py-0.5 rounded-full bg-purple-100 text-purple-800 font-bold">
+                              {s.source || 'Others'}
+                            </span>
+                          </td>
+                          <td className="py-3 px-3 font-bold text-slate-800">
+                            {s.planName || 'Starter Free'}
+                          </td>
+                          <td className="py-3 px-3">
+                            {lockInfo.isLocked ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-red-100 text-red-700 font-extrabold">
+                                <Lock className="w-3 h-3" /> Locked
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-extrabold">
+                                <Unlock className="w-3 h-3" /> {lockInfo.daysLeft}d left
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 pl-3 text-right">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleToggleSellerLock(s, 30)}
+                                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold transition ${
+                                  lockInfo.isLocked
+                                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                    : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200'
+                                }`}
+                              >
+                                {lockInfo.isLocked ? 'Unlock +30d' : 'Lock'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteSeller(s)}
+                                title="Delete Seller"
+                                className="p-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 transition"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* =============================================================== */}
+        {/* TAB 3: 1-CLICK LIVE PRICING EDITOR (ALL 5 PLANS)                */}
+        {/* =============================================================== */}
+        {activeTab === 'pricing_editor' && (
+          <div className="space-y-5 animate-fade-up">
+            <div className="saas-card p-5 border-purple-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h2 className="text-base font-extrabold text-slate-900">
+                  1-Click Live Pricing &amp; Plan Control (Includes ₹8,000 Annual Plan)
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Update prices, cycle days (30 or 365 days), badges, or bullet features and publish immediately.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                disabled={savingPricing}
+                onClick={handleSavePricingOneClick}
+                className="px-5 py-3 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-extrabold shadow-md inline-flex items-center gap-2 transition shrink-0"
+              >
+                <Save className="w-4 h-4" />
+                {savingPricing ? 'Publishing...' : 'Save & Publish All 5 Plans'}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+              {pricingPlans.map((plan, pIdx) => (
+                <div key={plan.id} className="saas-card p-5 border-slate-200 space-y-3.5">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                    <span className="text-xs font-extrabold uppercase text-purple-700">
+                      Tier #{pIdx + 1} ({plan.id})
+                    </span>
+                    <label className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(plan.popular)}
+                        onChange={(e) => updatePlanField(pIdx, 'popular', e.target.checked)}
+                        className="accent-purple-600 rounded"
+                      />
+                      Most Popular
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
+                        Plan Name
+                      </label>
+                      <input
+                        type="text"
+                        value={plan.name}
+                        onChange={(e) => updatePlanField(pIdx, 'name', e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-extrabold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
+                        Top Badge
+                      </label>
+                      <input
+                        type="text"
+                        value={plan.badge}
+                        onChange={(e) => updatePlanField(pIdx, 'badge', e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
+                        Price (₹ INR)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={plan.price}
+                        onChange={(e) => updatePlanField(pIdx, 'price', Number(e.target.value) || 0)}
+                        className="w-full px-3 py-2 rounded-xl border-2 border-purple-200 text-sm font-extrabold text-purple-700"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
+                        Duration (Days)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={plan.durationDays || 30}
+                        onChange={(e) =>
+                          updatePlanField(pIdx, 'durationDays', Number(e.target.value) || 30)
+                        }
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="text-[10px] font-bold text-slate-500 uppercase">
+                        Plan Bullet Features
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => addPlanFeature(pIdx)}
+                        className="text-[11px] font-bold text-purple-700 hover:underline inline-flex items-center gap-0.5"
+                      >
+                        <Plus className="w-3 h-3" /> Add
+                      </button>
+                    </div>
+                    <div className="space-y-1.5">
+                      {(plan.features || []).map((feat, fIdx) => (
+                        <div key={fIdx} className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            value={feat}
+                            onChange={(e) => updatePlanFeature(pIdx, fIdx, e.target.value)}
+                            className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => removePlanFeature(pIdx, fIdx)}
+                            className="text-slate-400 hover:text-red-600 p-1"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* =============================================================== */}
+        {/* TAB 4: LIVE SUPPORT NUMBER, ALERT EMAIL & UPI ID EDITOR         */}
+        {/* =============================================================== */}
+        {activeTab === 'system_settings' && (
+          <form
+            onSubmit={handleSaveSystemSettings}
+            className="saas-card p-5 sm:p-7 max-w-2xl space-y-5 animate-fade-up"
+          >
+            <div>
+              <h2 className="text-base font-extrabold text-slate-900">
+                Live Support WhatsApp, Alert Email &amp; Payment UPI Settings
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Changes saved here update the Footer, WhatsApp Help bubble, Admin OTP email, and UPI Payment QR across the entire website immediately.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  Support WhatsApp Number (with 91)
+                </label>
+                <div className="relative">
+                  <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                  <input
+                    type="text"
+                    required
+                    value={liveSettings.supportWhatsapp}
+                    onChange={(e) =>
+                      setLiveSettings((prev) => ({ ...prev, supportWhatsapp: e.target.value }))
+                    }
+                    placeholder="919661692365"
+                    className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 text-xs font-bold outline-none focus:border-purple-600"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  Admin Alert &amp; Support Email
+                </label>
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                  <input
+                    type="email"
+                    required
+                    value={liveSettings.adminAlertEmail}
+                    onChange={(e) =>
+                      setLiveSettings((prev) => ({
+                        ...prev,
+                        adminAlertEmail: e.target.value,
+                        supportEmail: e.target.value,
+                      }))
+                    }
+                    placeholder="ritikraj3405328@gmail.com"
+                    className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 text-xs font-bold outline-none focus:border-purple-600"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  Receiver UPI ID (For Plan Payments)
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={liveSettings.upiId}
+                  onChange={(e) =>
+                    setLiveSettings((prev) => ({ ...prev, upiId: e.target.value }))
+                  }
+                  placeholder="9661692365@naviaxis"
+                  className="w-full px-3.5 py-2.5 rounded-xl border-2 border-purple-200 text-xs font-mono font-extrabold text-purple-800 outline-none focus:border-purple-600"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  UPI Display Payee Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={liveSettings.upiPayeeName}
+                  onChange={(e) =>
+                    setLiveSettings((prev) => ({ ...prev, upiPayeeName: e.target.value }))
+                  }
+                  placeholder="SellGst-Pro"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold outline-none focus:border-purple-600"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={savingSettings}
+              className="px-6 py-3 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-extrabold shadow-md inline-flex items-center gap-2 transition"
+            >
+              <Save className="w-4 h-4" />
+              {savingSettings ? 'Saving Live Config...' : 'Save Support & UPI Settings'}
+            </button>
+          </form>
+        )}
+
+        {/* =============================================================== */}
+        {/* TAB 5: GROWTH & TRAFFIC OVERVIEW                                */}
+        {/* =============================================================== */}
         {activeTab === 'analytics' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-fade-up">
             <div className="lg:col-span-7 saas-card p-6 space-y-4">
               <h2 className="text-base font-extrabold text-slate-900">
                 DPDP-Consented Traffic Source Breakdown
               </h2>
-              <p className="text-xs text-slate-500">
-                Tracks where visitors arrive from after explicit DPDP Act 2023 consent acceptance.
-              </p>
-
               <div className="space-y-3.5 pt-2">
                 {[
                   { name: 'WhatsApp', count: trafficStats.WhatsApp, bar: 'bg-emerald-500', badge: 'bg-emerald-100 text-emerald-800' },
@@ -595,18 +1546,15 @@ export default function AdminPortal() {
           </div>
         )}
 
+        {/* =============================================================== */}
+        {/* TAB 6: DPDP BOT & VPN FILTER                                    */}
+        {/* =============================================================== */}
         {activeTab === 'dpdp_traffic' && (
-          <div className="saas-card p-5 sm:p-6 space-y-4 animate-fade-up">
+          <div className="saas-card p-4 sm:p-6 space-y-4 animate-fade-up">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base font-extrabold text-slate-900">
-                  DPDP Act Consented Visitor Log &amp; Bot/VPN Filter
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Filter real sellers by acquisition source or isolate VPN &amp; automated bot hits.
-                </p>
-              </div>
-
+              <h2 className="text-base font-extrabold text-slate-900">
+                DPDP Act Consented Visitor Log &amp; Bot/VPN Filter
+              </h2>
               <div className="flex flex-wrap gap-1.5">
                 {['ALL', 'Verified Human', 'Facebook', 'WhatsApp', 'Instagram', 'Others', 'VPN', 'Bot'].map(
                   (f) => (
@@ -631,11 +1579,11 @@ export default function AdminPortal() {
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-slate-200 text-slate-500 text-[11px] uppercase">
-                    <th className="py-2.5 pr-3">Channel Source</th>
-                    <th className="py-2.5 px-3">Security Classification</th>
+                    <th className="py-2.5 pr-3">Channel</th>
+                    <th className="py-2.5 px-3">Classification</th>
                     <th className="py-2.5 px-3">Device &amp; Timezone</th>
-                    <th className="py-2.5 px-3">Landing Path</th>
-                    <th className="py-2.5 pl-3 text-right">Consented Time</th>
+                    <th className="py-2.5 px-3">Path</th>
+                    <th className="py-2.5 pl-3 text-right">Time</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -656,11 +1604,11 @@ export default function AdminPortal() {
                         <td className="py-2.5 px-3">
                           {row.isBot ? (
                             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-red-100 text-red-700 font-extrabold">
-                              <Bot className="w-3 h-3" /> Bot Filtered
+                              <Bot className="w-3 h-3" /> Bot
                             </span>
                           ) : row.isVpn ? (
                             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 font-extrabold">
-                              <ShieldAlert className="w-3 h-3" /> VPN / Proxy
+                              <ShieldAlert className="w-3 h-3" /> VPN
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-extrabold">
@@ -684,237 +1632,16 @@ export default function AdminPortal() {
           </div>
         )}
 
-        {activeTab === 'pricing_editor' && (
-          <div className="space-y-5 animate-fade-up">
-            <div className="saas-card p-5 border-purple-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <h2 className="text-base font-extrabold text-slate-900">
-                  1-Click Live Pricing &amp; Plan Control
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Edit plan prices, cycle days, badges, or bullet features below and click Save to update the entire website immediately.
-                </p>
-              </div>
-
-              <button
-                type="button"
-                disabled={savingPricing}
-                onClick={handleSavePricingOneClick}
-                className="px-5 py-3 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-extrabold shadow-md inline-flex items-center gap-2 transition shrink-0"
-              >
-                <Save className="w-4 h-4" />
-                {savingPricing ? 'Publishing...' : 'Save & Publish Live Prices (1-Click)'}
-              </button>
-            </div>
-
-            {pricingSavedToast && (
-              <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span>{pricingSavedToast}</span>
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {pricingPlans.map((plan, pIdx) => (
-                <div key={plan.id} className="saas-card p-5 border-slate-200 space-y-3.5">
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-                    <span className="text-xs font-extrabold uppercase text-purple-700">
-                      Tier #{pIdx + 1} ({plan.id})
-                    </span>
-                    <label className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(plan.popular)}
-                        onChange={(e) => updatePlanField(pIdx, 'popular', e.target.checked)}
-                        className="accent-purple-600 rounded"
-                      />
-                      Highlight "Most Popular"
-                    </label>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
-                        Plan Name
-                      </label>
-                      <input
-                        type="text"
-                        value={plan.name}
-                        onChange={(e) => updatePlanField(pIdx, 'name', e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-extrabold"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
-                        Top Badge
-                      </label>
-                      <input
-                        type="text"
-                        value={plan.badge}
-                        onChange={(e) => updatePlanField(pIdx, 'badge', e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
-                        Price (₹ INR)
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        value={plan.price}
-                        onChange={(e) => updatePlanField(pIdx, 'price', Number(e.target.value) || 0)}
-                        className="w-full px-3 py-2 rounded-xl border-2 border-purple-200 text-sm font-extrabold text-purple-700"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
-                        Cycle Duration (Days)
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        value={plan.durationDays || 30}
-                        onChange={(e) =>
-                          updatePlanField(pIdx, 'durationDays', Number(e.target.value) || 30)
-                        }
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <span className="text-[10px] font-bold text-slate-500 uppercase">
-                        Plan Bullet Features
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => addPlanFeature(pIdx)}
-                        className="text-[11px] font-bold text-purple-700 hover:underline inline-flex items-center gap-0.5"
-                      >
-                        <Plus className="w-3 h-3" /> Add Bullet
-                      </button>
-                    </div>
-                    <div className="space-y-1.5">
-                      {(plan.features || []).map((feat, fIdx) => (
-                        <div key={fIdx} className="flex items-center gap-1.5">
-                          <input
-                            type="text"
-                            value={feat}
-                            onChange={(e) => updatePlanFeature(pIdx, fIdx, e.target.value)}
-                            className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => removePlanFeature(pIdx, fIdx)}
-                            className="text-slate-400 hover:text-red-600 p-1"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {activeTab === 'sellers' && (
-          <div className="saas-card p-5 sm:p-6 space-y-4 animate-fade-up">
-            <div>
-              <h2 className="text-base font-extrabold text-slate-900">
-                Registered Sellers &amp; 30-Day Plan Lock Controls
-              </h2>
-              <p className="text-xs text-slate-500">
-                Monitor seller growth, acquisition channel, and manually lock or extend any 30-day cycle in 1 click.
-              </p>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 text-slate-500 text-[11px] uppercase">
-                    <th className="py-2.5 pr-3">Seller &amp; Contact</th>
-                    <th className="py-2.5 px-3">Source</th>
-                    <th className="py-2.5 px-3">Active Plan</th>
-                    <th className="py-2.5 px-3">30-Day Status</th>
-                    <th className="py-2.5 pl-3 text-right">1-Click Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {sellers.length === 0 ? (
-                    <tr>
-                      <td colSpan={5} className="py-8 text-center text-slate-400">
-                        No registered seller accounts yet.
-                      </td>
-                    </tr>
-                  ) : (
-                    sellers.map((s) => {
-                      const lockInfo = evaluatePlanLockStatus(s);
-                      return (
-                        <tr key={s.userId} className="hover:bg-purple-50/40">
-                          <td className="py-3 pr-3">
-                            <div className="font-extrabold text-slate-900">{s.name}</div>
-                            <div className="text-[11px] text-slate-500">
-                              {s.email} • {s.phone}
-                            </div>
-                          </td>
-                          <td className="py-3 px-3">
-                            <span className="px-2.5 py-0.5 rounded-full bg-purple-100 text-purple-800 font-bold">
-                              {s.source || 'Others'}
-                            </span>
-                          </td>
-                          <td className="py-3 px-3 font-bold text-slate-800">
-                            {s.planName || 'Starter Free'}
-                          </td>
-                          <td className="py-3 px-3">
-                            {lockInfo.isLocked ? (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-red-100 text-red-700 font-extrabold">
-                                <Lock className="w-3 h-3" /> Locked (Expired)
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-extrabold">
-                                <Unlock className="w-3 h-3" /> {lockInfo.daysLeft}d left
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-3 pl-3 text-right">
-                            <button
-                              type="button"
-                              onClick={() => handleToggleSellerLock(s)}
-                              className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold transition ${
-                                lockInfo.isLocked
-                                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                                  : 'bg-red-50 hover:bg-red-100 text-red-700 border border-red-200'
-                              }`}
-                            >
-                              {lockInfo.isLocked ? 'Unlock (+30 Days)' : 'Lock Plan Now'}
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
+        {/* =============================================================== */}
+        {/* TAB 7: COLORFUL EMAIL OUTBOX                                    */}
+        {/* =============================================================== */}
         {activeTab === 'email_outbox' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-fade-up">
             <div className="lg:col-span-5 saas-card p-5 space-y-3">
               <h2 className="text-base font-extrabold text-slate-900">
-                Dispatched Colorful Emails
+                Dispatched Security &amp; Seller Emails
               </h2>
-              <p className="text-xs text-slate-500">
-                Inspect Welcome emails, Admin Lead Alerts, 6-Digit OTPs &amp; 30-Day Lock notices.
-              </p>
-
-              <div className="space-y-2 max-h-[460px] overflow-y-auto pr-1">
+              <div className="space-y-2 max-h-[440px] overflow-y-auto pr-1">
                 {emailLogs.length === 0 ? (
                   <p className="text-xs text-slate-400 py-6 text-center">
                     No emails dispatched yet.
@@ -953,24 +1680,19 @@ export default function AdminPortal() {
               <div className="flex items-center justify-between mb-3">
                 <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
                   <Eye className="w-4 h-4 text-purple-600" />
-                  Branded HTML Email Render Preview
+                  HTML Email Preview
                 </h3>
-                {previewEmail && (
-                  <span className="text-[11px] font-semibold text-slate-500">
-                    To: {previewEmail.to}
-                  </span>
-                )}
               </div>
 
               {previewEmail ? (
                 <iframe
                   title="Email HTML Preview"
                   srcDoc={previewEmail.htmlBody}
-                  className="w-full h-[460px] rounded-2xl border border-slate-200 bg-purple-50/30"
+                  className="w-full h-[440px] rounded-2xl border border-slate-200 bg-purple-50/30"
                 />
               ) : (
-                <div className="h-[460px] rounded-2xl border-2 border-dashed border-slate-200 flex items-center justify-center text-xs text-slate-400 p-6 text-center">
-                  Select any email on the left to inspect its colorful HTML layout.
+                <div className="h-[440px] rounded-2xl border-2 border-dashed border-slate-200 flex items-center justify-center text-xs text-slate-400 p-6 text-center">
+                  Select any email on the left to inspect its HTML layout.
                 </div>
               )}
             </div>
