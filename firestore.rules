@@ -7,7 +7,6 @@ service cloud.firestore {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
     }
 
-    // Master Admin Verification (Firebase Auth UID or Verified Admin Email)
     function isMasterAdmin() {
       return request.auth != null && (
         request.auth.uid == 'I0lGT4q6utSog4lt2f7CVaWlZ1J2' ||
@@ -16,7 +15,7 @@ service cloud.firestore {
       );
     }
 
-    // 1. MASTER ADMIN VAULT (Salted Bcrypt Password Hash & OTP Reset State)
+    // 1. MASTER ADMIN VAULT
     match /admin_vault/{docId} {
       allow get: if docId == 'master_credentials';
       allow list: if false;
@@ -27,7 +26,7 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 2. USER CREDENTIALS (Salted Bcrypt Hash Only — Anti-Scraping Protected)
+    // 2. USER CREDENTIALS
     match /user_credentials/{emailId} {
       allow get: if isValidString(emailId, 5, 160);
       allow list: if isMasterAdmin();
@@ -48,19 +47,17 @@ service cloud.firestore {
       allow delete: if isMasterAdmin();
     }
 
-    // 3. SELLER PROFILES & 30/365-DAY PLAN LOCK STATE (Anti-Tamper Protected)
+    // 3. SELLER PROFILES & REAL-TIME APPROVAL SYNC
     match /sellers/{userId} {
       allow get: if isValidString(userId, 8, 80);
       allow list: if isMasterAdmin();
 
-      // New signup can only start on Starter Free trial (max 31 days)
       allow create: if request.resource.data.keys().hasAll(['userId', 'email'])
                     && request.resource.data.userId == userId
                     && isValidString(request.resource.data.email, 5, 160)
                     && (!('planId' in request.resource.data) || request.resource.data.planId == 'free')
                     && (!('isAdmin' in request.resource.data) || request.resource.data.isAdmin == false);
 
-      // Users cannot extend their own expiry or unlock paid plans without Admin approval
       allow update: if isMasterAdmin() || (
                       resource.data.userId == userId
                       && request.resource.data.userId == userId
@@ -73,18 +70,24 @@ service cloud.firestore {
       allow delete: if isMasterAdmin();
     }
 
-    // 4. MANUAL UPI PAYMENT REQUESTS (Approve / Reject Queue)
-    match /payment_requests/{reqId} {
-      allow create: if request.resource.data.keys().hasAll(['userId', 'email', 'planId', 'amount', 'utrNumber', 'status'])
+    // 4. MANUAL UPI PAYMENT REQUESTS (Duplicate UTR Locked by Document ID = UTR)
+    match /payment_requests/{utrDocId} {
+      allow get: if isValidString(utrDocId, 6, 40);
+      allow list: if isMasterAdmin();
+
+      // Strictly allow creating a UTR document ONLY ONCE (prevents duplicate UTR spam)
+      allow create: if !exists(/databases/$(database)/documents/payment_requests/$(utrDocId))
+                    && request.resource.data.keys().hasAll(['userId', 'email', 'planId', 'amount', 'utrNumber', 'status'])
                     && request.resource.data.status == 'pending'
+                    && request.resource.data.utrNumber == utrDocId
                     && isValidString(request.resource.data.utrNumber, 6, 40)
                     && request.resource.data.amount is number
                     && request.resource.data.amount > 0;
 
-      allow read, update, delete: if isMasterAdmin();
+      allow update, delete: if isMasterAdmin();
     }
 
-    // 5. LIVE PRICING CONFIGURATION (Public Read, Admin Write Only)
+    // 5. LIVE PRICING CONFIGURATION
     match /pricing_config/{docId} {
       allow read: if true;
       allow create, update: if isMasterAdmin()
@@ -94,14 +97,14 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 6. SYSTEM CONFIG (Support WhatsApp, Alert Email, UPI ID — Public Read, Admin Write Only)
+    // 6. SYSTEM CONFIG
     match /system_config/{docId} {
       allow read: if true;
       allow create, update: if isMasterAdmin();
       allow delete: if false;
     }
 
-    // 7. EMAIL ACTIVITY OUTBOX LOGS (Append-Only Audit Trail)
+    // 7. EMAIL ACTIVITY OUTBOX LOGS
     match /email_outbox/{mailId} {
       allow create: if request.resource.data.keys().hasAll(['to', 'type', 'sentAtMs'])
                     && isValidString(request.resource.data.to, 5, 160)
@@ -120,7 +123,7 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // 8. DPDP ACT 2023 CONSENTED VISITOR & BOT/VPN LOGS
+    // 8. DPDP TRAFFIC LOGS
     match /dpdp_traffic/{logId} {
       allow create: if request.resource.data.keys().hasAll(['source', 'timestampMs'])
                     && request.resource.data.source in [
