@@ -39,7 +39,7 @@ export default function BulkLabelSorter() {
     try {
       const extracted = await extractPdfBuffersFromFiles(fileList);
       if (!extracted.length) {
-        setErrorMsg('Please drop Meesho .ZIP bundles or .PDF label files.');
+        setErrorMsg('Please drop marketplace .ZIP bundles or .PDF label files.');
         return;
       }
       setPdfBuffers(extracted);
@@ -103,11 +103,10 @@ export default function BulkLabelSorter() {
   };
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-      {/* Header */}
+    <div className="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 py-8 w-full">
       <div className="mb-6">
         <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-100 text-purple-700 text-[11px] font-extrabold uppercase tracking-wider mb-2">
-          100% FREE FOREVER • COURIER &amp; SKU AUTO-SORTER • A4 MULTI-LABEL
+          100% FREE FOREVER • REAL PDF TEXT COURIER &amp; SKU AUTO-SORTER
         </div>
         <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900 flex items-center gap-2.5">
           <span className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
@@ -116,7 +115,7 @@ export default function BulkLabelSorter() {
           Bulk Shipping Label Sorter &amp; Multi-Label Maker (4 / 6 / 9 per A4)
         </h1>
         <p className="text-xs sm:text-sm text-slate-600 mt-1.5">
-          Auto-extract Meesho .ZIP &amp; multi-page PDFs, group labels by Courier Partner &amp; SKU, and print on 4×6 Thermal or 4/6/9-Up A4 sheets.
+          Auto-extract Meesho, Flipkart, Amazon &amp; Blinkit .ZIP / .PDF files, read actual Courier Partners &amp; SKUs from PDF text, and print on 4×6 Thermal or A4 sheets.
         </p>
 
         <div className="flex flex-wrap items-center gap-2.5 mt-4">
@@ -153,9 +152,7 @@ export default function BulkLabelSorter() {
         </div>
       )}
 
-      {/* Marked-Box Studio Container */}
-      <div className="studio-workspace p-5 sm:p-7 space-y-5">
-        {/* 4-Dropdown Configuration Grid */}
+      <div className="studio-workspace p-4 sm:p-7 space-y-5">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
           <div>
             <label className="block text-[11px] font-bold text-slate-700 mb-1">
@@ -169,6 +166,8 @@ export default function BulkLabelSorter() {
               <option value="meesho_thermal">Meesho (Auto-Crop Thermal)</option>
               <option value="flipkart_thermal">Flipkart (Center Label Crop)</option>
               <option value="amazon_fba">Amazon EasyShip / FBA</option>
+              <option value="blinkit_label">Blinkit / Quick-Commerce</option>
+              <option value="myntra_label">Myntra / Nykaa Label</option>
               <option value="full_page">No Crop (Full Page)</option>
             </select>
           </div>
@@ -219,7 +218,6 @@ export default function BulkLabelSorter() {
           </div>
         </div>
 
-        {/* Multi-PDF / ZIP Dropzone */}
         <div
           onClick={() => fileInputRef.current?.click()}
           className="upload-dropzone rounded-2xl p-8 sm:p-10 text-center cursor-pointer"
@@ -236,14 +234,13 @@ export default function BulkLabelSorter() {
           <div className="text-sm font-extrabold text-slate-900">
             {fileNames.length > 0
               ? `Ready: ${fileNames.join(' • ')}`
-              : 'Drop Meesho .ZIP Bundles or Multiple .PDF Label Files Here'}
+              : 'Drop Marketplace .ZIP Bundles or Multiple .PDF Label Files Here'}
           </div>
           <p className="text-xs text-slate-500 mt-1">
-            100% Browser RAM Processing — Automatically detects Courier Partners (Valmo, Shadowfax, Delhivery, Xpressbees, Ekart) &amp; SKUs
+            100% Browser RAM Processing — Reads actual Courier Partners (Valmo, Shadowfax, Delhivery, Xpressbees, Ekart, Blue Dart) &amp; SKUs from PDF text
           </p>
         </div>
 
-        {/* Detected Courier + SKU Batch Groups */}
         {groupSummary.length > 0 && (
           <div className="p-4 rounded-2xl bg-purple-50/70 border border-purple-200">
             <div className="text-xs font-extrabold text-purple-900 mb-2 flex items-center gap-1.5">
