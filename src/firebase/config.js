@@ -407,7 +407,6 @@ export async function processPaymentApproval(paymentReq, approve = true) {
   const days = Number(paymentReq.durationDays) || 30;
   const expiryMs = now + days * 24 * 60 * 60 * 1000;
 
-  // 1. Update payment_requests status
   const localReqs = JSON.parse(localStorage.getItem(LOCAL_PAYMENT_REQS_KEY) || '[]');
   const updatedReqs = localReqs.map((r) =>
     r.id === paymentReq.id ? { ...r, status: nextStatus, reviewedAtMs: now } : r
@@ -422,7 +421,6 @@ export async function processPaymentApproval(paymentReq, approve = true) {
     );
   }
 
-  // 2. Unlock or clear pending flag on seller profile
   if (approve) {
     await upsertSellerProfile(paymentReq.userId, {
       planId: paymentReq.planId,
@@ -581,6 +579,24 @@ export async function ensureFirebaseAdminSession(email, password) {
     return true;
   } catch {
     return false;
+  }
+}
+
+export async function signInFirebaseAdminWithDetails(email, password) {
+  if (!isFirebaseConfigured || !auth) {
+    return { ok: false, error: 'Firebase environment variables are not configured.' };
+  }
+  if (!email || !password) {
+    return { ok: false, error: 'Please enter your Firebase Auth email and password.' };
+  }
+  try {
+    if (auth.currentUser?.email?.toLowerCase() === email.toLowerCase()) {
+      return { ok: true, error: '' };
+    }
+    await signInWithEmailAndPassword(auth, email.trim(), password);
+    return { ok: true, error: '' };
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Firebase Auth login failed.' };
   }
 }
 
