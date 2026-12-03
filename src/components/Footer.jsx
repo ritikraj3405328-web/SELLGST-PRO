@@ -168,9 +168,13 @@ export default function Footer({ systemConfig }) {
           <div className="mt-10 pt-6 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-slate-500">
             <p>© {new Date().getFullYear()} SellGst-Pro. Built in India for Indian eCommerce Sellers.</p>
             <div className="flex flex-wrap items-center justify-center gap-4">
-              <span className="inline-flex items-center gap-1 text-slate-600 font-medium">
-                <Lock className="w-3 h-3 text-purple-600" /> DPDP Act 2023 Compliant
-              </span>
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new Event('sellgst-open-dpdp'))}
+                className="inline-flex items-center gap-1 text-slate-600 hover:text-purple-700 font-semibold transition"
+              >
+                <Lock className="w-3 h-3 text-purple-600" aria-hidden="true" /> DPDP Act 2023 Preferences
+              </button>
               <span>Salted Hash + OTP Auth</span>
               <span>Zero Server File Storage</span>
             </div>

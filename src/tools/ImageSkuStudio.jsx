@@ -13,8 +13,9 @@ import {
   Trash2,
 } from 'lucide-react';
 import { triggerBlobDownload, generateCode128BarcodeDataUrl } from '../utils/pdfEngine';
+import { validateUploadedFiles } from '../utils/security';
 
-const DEFAULT_LIVE_URL = 'https://ritikraj3405328-web.github.io/SELLGST-PRO/';
+const DEFAULT_LIVE_URL = 'https://sellgst-pro.pages.dev/';
 
 const BRANDING_TOOLS = [
   {
@@ -348,11 +349,17 @@ export default function ImageSkuStudio() {
   const handleUploadProductImages = async (fileList) => {
     setErrorMsg('');
     setStatusMsg('');
-    const files = Array.from(fileList || []);
-    if (!files.length) return;
+    const check = validateUploadedFiles(fileList, {
+      allowedExtensions: ['jpg', 'jpeg', 'png', 'webp'],
+      maxSizeMb: 15,
+    });
+    if (!check.valid) {
+      setErrorMsg(check.error);
+      return;
+    }
 
     const loaded = await Promise.all(
-      files.map(
+      check.files.map(
         (file) =>
           new Promise((resolve) => {
             const reader = new FileReader();
@@ -372,9 +379,18 @@ export default function ImageSkuStudio() {
 
   const handleUploadLogoPng = (file) => {
     if (!file) return;
+    const check = validateUploadedFiles([file], {
+      allowedExtensions: ['png', 'webp', 'jpg', 'jpeg'],
+      maxSizeMb: 10,
+      maxFiles: 1,
+    });
+    if (!check.valid) {
+      setErrorMsg(check.error);
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => setLogoOverlayUrl(reader.result);
-    reader.readAsDataURL(file);
+    reader.readAsDataURL(check.files[0]);
   };
 
   const handleLoadSampleCatalogPhoto = () => {

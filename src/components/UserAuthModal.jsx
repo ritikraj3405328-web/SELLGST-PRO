@@ -31,6 +31,7 @@ import {
   validateIndianPhone,
   validateEmail,
   validateStrongPassword,
+  sanitizeText,
 } from '../utils/security';
 import {
   buildOtpEmailTemplate,
@@ -115,7 +116,7 @@ export default function UserAuthModal({
     const webhookUrl = (import.meta.env.VITE_EMAIL_WEBHOOK_URL || '').trim();
     if (!webhookUrl) {
       throw new Error(
-        'Gmail OTP Relay (VITE_EMAIL_WEBHOOK_URL) is not connected yet. Add your Google Apps Script Web App URL in GitHub Secrets.'
+        'Gmail OTP Relay (VITE_EMAIL_WEBHOOK_URL) is not connected yet. Add your Google Apps Script Web App URL in Cloudflare Pages Environment Variables.'
       );
     }
 
@@ -190,7 +191,7 @@ export default function UserAuthModal({
 
         setPendingPayload({
           flow: 'signup',
-          name: name.trim() || 'Super Seller',
+          name: sanitizeText(name, 80) || 'Super Seller',
           phone: phoneCheck.normalized,
           email: emailCheck.normalized,
           passwordHash: hashed,

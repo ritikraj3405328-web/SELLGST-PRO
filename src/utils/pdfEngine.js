@@ -10,7 +10,7 @@ if (pdfjsLib?.GlobalWorkerOptions) {
   pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 }
 
-const DEFAULT_PORTAL_URL = 'https://ritikraj3405328-web.github.io/SELLGST-PRO/';
+const DEFAULT_PORTAL_URL = 'https://sellgst-pro.pages.dev/';
 
 export const CROP_PRESETS = {
   meesho_thermal: {

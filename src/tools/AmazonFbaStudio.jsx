@@ -595,9 +595,9 @@ export default function AmazonFbaStudio() {
 
       <div className="mt-10 space-y-8">
         <div className="saas-card p-6">
-          <h3 className="font-display text-base sm:text-lg font-extrabold text-slate-900 mb-3">
+          <h2 className="font-display text-base sm:text-lg font-extrabold text-slate-900 mb-3">
             How to use Amazon FBA Label Generator
-          </h3>
+          </h2>
           <ol className="space-y-2 text-xs sm:text-sm text-slate-600 list-decimal list-inside">
             <li>Enter your FNSKU code, product title, MRP, and item condition.</li>
             <li>Pick your layout — A4 32-up sheet, A4 24-up sheet, or 4×6 thermal.</li>
@@ -607,9 +607,9 @@ export default function AmazonFbaStudio() {
         </div>
 
         <div>
-          <h3 className="font-display text-base font-extrabold text-slate-900 mb-3">
+          <h2 className="font-display text-base font-extrabold text-slate-900 mb-3">
             Related free tools
-          </h3>
+          </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Link
               to="/tools/flipkart-amazon-cropper"
@@ -652,9 +652,9 @@ export default function AmazonFbaStudio() {
         </div>
 
         <div className="space-y-2.5">
-          <h3 className="font-display text-base font-extrabold text-slate-900">
+          <h2 className="font-display text-base font-extrabold text-slate-900">
             Frequently asked questions
-          </h3>
+          </h2>
           {FBA_FAQS.map((faq, idx) => (
             <div key={faq.q} className="saas-card overflow-hidden">
               <button

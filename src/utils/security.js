@@ -9,13 +9,6 @@ const MAX_ATTEMPTS = 5;
 const LOCKOUT_DURATION_MS = 15 * 60 * 1000; // 15 minutes lockout
 const ADMIN_IDLE_TIMEOUT_MS = 20 * 60 * 1000; // 20 minutes auto-lock
 
-// XOR-encoded initial bootstrap sequence (Zero plaintext password in bundle)
-const BOOTSTRAP_KEY_BYTES = [98, 109, 98, 109, 99, 104, 109, 111, 33, 26, 10, 49, 39];
-
-function decodeBootstrapCredential() {
-  return String.fromCharCode(...BOOTSTRAP_KEY_BYTES.map((b) => b ^ 0x5a));
-}
-
 /**
  * Generates a unique random salt per user + slow bcrypt hash
  */
@@ -35,6 +28,70 @@ export async function verifyPassword(plainPassword, storedHash) {
   } catch {
     return false;
   }
+}
+
+/**
+ * Sanitize plain user-entered strings against unexpected control characters
+ */
+export function sanitizeText(value, maxLen = 200) {
+  return String(value || '')
+    .replace(/[<>]/g, '')
+    .replace(/[\u0000-\u001F\u007F]/g, '')
+    .trim()
+    .slice(0, maxLen);
+}
+
+/**
+ * Strict Client-Side File Upload Validator (Extension + Size Limit)
+ */
+export function validateUploadedFiles(
+  fileList,
+  {
+    allowedExtensions = ['pdf', 'zip', 'csv', 'xlsx', 'xls'],
+    maxSizeMb = 25,
+    maxFiles = 40,
+  } = {}
+) {
+  const files = Array.from(fileList || []);
+  if (!files.length) {
+    return { valid: false, files: [], error: 'No files selected.' };
+  }
+  if (files.length > maxFiles) {
+    return {
+      valid: false,
+      files: [],
+      error: `Please upload up to ${maxFiles} files at a time for smooth browser-RAM processing.`,
+    };
+  }
+
+  const normalizedExts = allowedExtensions.map((e) =>
+    String(e || '').toLowerCase().replace(/^\./, '')
+  );
+  const maxBytes = maxSizeMb * 1024 * 1024;
+  const accepted = [];
+
+  for (const file of files) {
+    const ext = String(file.name || '').split('.').pop()?.toLowerCase() || '';
+    if (!normalizedExts.includes(ext)) {
+      return {
+        valid: false,
+        files: [],
+        error: `Unsupported file "${file.name}". Allowed formats: ${normalizedExts
+          .map((e) => `.${e.toUpperCase()}`)
+          .join(', ')}.`,
+      };
+    }
+    if (file.size > maxBytes) {
+      return {
+        valid: false,
+        files: [],
+        error: `File "${file.name}" exceeds the ${maxSizeMb} MB browser-RAM safety limit.`,
+      };
+    }
+    accepted.push(file);
+  }
+
+  return { valid: true, files: accepted, error: '' };
 }
 
 /**
@@ -83,7 +140,7 @@ export function recordFailedAttempt(bucketKey) {
     if (nextAttempts >= MAX_ATTEMPTS) {
       const lockedUntil = Date.now() + LOCKOUT_DURATION_MS;
       raw[bucketKey] = { attempts: nextAttempts, lockedUntil };
-      localStorage.setItem(RATE_LIMIT_STORAGE_KEY, JSON.stringify(raw));
+      localStorage.setItem(LOCAL_RATE_SAFE_KEY(RATE_LIMIT_STORAGE_KEY), JSON.stringify(raw));
       return {
         blocked: true,
         remainingAttempts: 0,
@@ -101,6 +158,10 @@ export function recordFailedAttempt(bucketKey) {
   } catch {
     return { blocked: false, remainingAttempts: MAX_ATTEMPTS - 1, retryAfterSeconds: 0 };
   }
+}
+
+function LOCAL_RATE_SAFE_KEY(k) {
+  return k;
 }
 
 export function clearRateLimit(bucketKey) {
@@ -193,6 +254,16 @@ async function readMasterAdminVault() {
 }
 
 /**
+ * Check if Master Admin Vault or VITE_ADMIN_PASSWORD_HASH is already initialized
+ */
+export async function hasAdminVaultConfigured() {
+  const envHash = (import.meta.env.VITE_ADMIN_PASSWORD_HASH || '').trim();
+  if (envHash && envHash.startsWith('$2')) return true;
+  const vault = await readMasterAdminVault();
+  return Boolean(vault?.passwordHash && vault.passwordHash.startsWith('$2'));
+}
+
+/**
  * Save / Update Salted Bcrypt Admin Password Hash in Firestore Vault
  */
 export async function updateMasterAdminPassword(newPlainPassword, username = 'admin') {
@@ -219,8 +290,8 @@ export async function updateMasterAdminPassword(newPlainPassword, username = 'ad
 }
 
 /**
- * Verify Admin Username & Password (Supports Custom Username or Master Email)
- * Automatically upgrades initial bootstrap login to a Firestore Salted Bcrypt Hash.
+ * Verify Admin Username & Password (Zero hardcoded passwords in client bundle)
+ * Checks Firestore Salted Bcrypt Vault or Cloudflare Env Hash (VITE_ADMIN_PASSWORD_HASH).
  */
 export async function verifyAdminCredentials({ username, password }) {
   const cleanUser = String(username || '').trim().toLowerCase();
@@ -240,12 +311,12 @@ export async function verifyAdminCredentials({ username, password }) {
 
   if (!userMatches) return false;
 
-  // 1. Check Firestore Admin Vault Salted Bcrypt Hash (if initialized/reset)
+  // 1. Check Firestore Admin Vault Salted Bcrypt Hash
   if (vault?.passwordHash && vault.passwordHash.startsWith('$2')) {
     return await verifyPassword(cleanPass, vault.passwordHash);
   }
 
-  // 2. Check GitHub Secret Hash (if configured)
+  // 2. Check Cloudflare/Vite Env Hash (VITE_ADMIN_PASSWORD_HASH)
   const envHash = (import.meta.env.VITE_ADMIN_PASSWORD_HASH || '').trim();
   if (envHash && envHash.startsWith('$2')) {
     const ok = await verifyPassword(cleanPass, envHash);
@@ -253,13 +324,6 @@ export async function verifyAdminCredentials({ username, password }) {
       await updateMasterAdminPassword(cleanPass, expectedUser).catch(() => {});
     }
     return ok;
-  }
-
-  // 3. First-time bootstrap check -> immediately migrates to real Firestore Bcrypt Hash
-  const bootstrapKey = decodeBootstrapCredential();
-  if (cleanPass === bootstrapKey) {
-    await updateMasterAdminPassword(cleanPass, expectedUser).catch(() => {});
-    return true;
   }
 
   return false;

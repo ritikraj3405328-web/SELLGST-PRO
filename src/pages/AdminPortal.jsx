@@ -30,12 +30,15 @@ import {
   Phone,
   Database,
   Bell,
+  Sparkles,
 } from 'lucide-react';
 import {
   generateSingleDigitMathQuiz,
   verifySingleDigitMathQuiz,
   verifyAdminCredentials,
   updateMasterAdminPassword,
+  hasAdminVaultConfigured,
+  sanitizeText,
   validateStrongPassword,
   checkRateLimit,
   recordFailedAttempt,
@@ -120,10 +123,17 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
   const [trafficFilter, setTrafficFilter] = useState('ALL');
   const [savingPricing, setSavingPricing] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
+  const [vaultConfigured, setVaultConfigured] = useState(true);
   const [toastMsg, setToastMsg] = useState('');
   const [previewEmail, setPreviewEmail] = useState(null);
 
   const knownPendingIdsRef = useRef(null);
+
+  useEffect(() => {
+    hasAdminVaultConfigured()
+      .then((ready) => setVaultConfigured(Boolean(ready)))
+      .catch(() => setVaultConfigured(false));
+  }, []);
 
   const masterEmail = (
     liveSettings.adminAlertEmail ||
@@ -411,12 +421,13 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
     setVerifying(true);
     try {
       await updateMasterAdminPassword(newResetPassword, 'admin');
+      setVaultConfigured(true);
       setNewResetPassword('');
       setConfirmResetPassword('');
       setPassword('');
       setGateView('credentials');
       refreshQuiz();
-      setLoginInfo('Master Admin Password reset successfully! Login with your new password.');
+      setLoginInfo('Master Admin Password saved securely in Firestore Vault! Login with your new password.');
     } catch (err) {
       setLoginError(err?.message || 'Failed to update password hash.');
     } finally {
@@ -578,17 +589,41 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
     }
   };
 
+  const handleToggleLaunchMode = async () => {
+    const currentlyFree = liveSettings.isFreeLaunchMode !== false;
+    const nextFree = !currentlyFree;
+    setSavingSettings(true);
+    try {
+      const saved = await saveLiveSystemConfig({
+        ...liveSettings,
+        isFreeLaunchMode: nextFree,
+      });
+      setLiveSettings(saved);
+      if (onSystemConfigUpdated) onSystemConfigUpdated(saved);
+      triggerToast(
+        nextFree
+          ? '🎉 Switched entire website to 100% Free Launch Mode (Zero Paywall)!'
+          : '🔒 Switched entire website to Paid Subscription Mode (Subscriptions & Locks active)!'
+      );
+    } catch (err) {
+      triggerToast(`Mode switch warning: ${err?.message || 'Check connection'}`);
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
   const handleSaveSystemSettings = async (e) => {
     e.preventDefault();
     setSavingSettings(true);
     try {
       const cleaned = {
         ...liveSettings,
+        isFreeLaunchMode: liveSettings.isFreeLaunchMode !== false,
         supportWhatsapp: String(liveSettings.supportWhatsapp || '').replace(/\D/g, ''),
-        adminAlertEmail: String(liveSettings.adminAlertEmail || '').trim(),
-        supportEmail: String(liveSettings.supportEmail || '').trim(),
-        upiId: String(liveSettings.upiId || '').trim(),
-        upiPayeeName: String(liveSettings.upiPayeeName || 'SellGst-Pro').trim(),
+        adminAlertEmail: sanitizeText(liveSettings.adminAlertEmail || '', 120),
+        supportEmail: sanitizeText(liveSettings.supportEmail || '', 120),
+        upiId: sanitizeText(liveSettings.upiId || '', 100),
+        upiPayeeName: sanitizeText(liveSettings.upiPayeeName || 'SellGst-Pro', 80),
       };
       const saved = await saveLiveSystemConfig(cleaned);
       setLiveSettings(saved);
@@ -613,6 +648,11 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
       WhatsApp: 0,
       Instagram: 0,
       Others: 0,
+      googleSearch: 0,
+      directVisits: 0,
+      otherReferrals: 0,
+      mobileCount: 0,
+      desktopCount: 0,
       verifiedHuman: 0,
       vpnCount: 0,
       botCount: 0,
@@ -622,6 +662,14 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
       const src = entry.source || 'Others';
       if (typeof counts[src] === 'number') counts[src] += 1;
       else counts.Others += 1;
+
+      const detail = entry.channelDetail || (src === 'Others' ? 'Direct' : src);
+      if (detail === 'Google Search') counts.googleSearch += 1;
+      else if (detail === 'Direct') counts.directVisits += 1;
+      else if (detail === 'Other Referral') counts.otherReferrals += 1;
+
+      if (String(entry.deviceType || '').toLowerCase() === 'mobile') counts.mobileCount += 1;
+      else counts.desktopCount += 1;
 
       if (entry.isBot) counts.botCount += 1;
       else if (entry.isVpn) counts.vpnCount += 1;
@@ -637,6 +685,10 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
       if (trafficFilter === 'Verified Human') return !row.isBot && !row.isVpn;
       if (trafficFilter === 'VPN') return Boolean(row.isVpn);
       if (trafficFilter === 'Bot') return Boolean(row.isBot);
+      if (['Google Search', 'Direct', 'Other Referral'].includes(trafficFilter)) {
+        const detail = row.channelDetail || (row.source === 'Others' ? 'Direct' : row.source);
+        return detail === trafficFilter;
+      }
       return (row.source || 'Others') === trafficFilter;
     });
   }, [trafficLogs, trafficFilter]);
@@ -709,6 +761,26 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
 
             {gateView === 'credentials' && (
               <form onSubmit={handleAdminCredentialSubmit} className="space-y-4">
+                {!vaultConfigured && (
+                  <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-2">
+                    <div className="font-extrabold">First-Time Master Admin Vault Setup Needed</div>
+                    <p className="text-[11px] leading-relaxed">
+                      Zero hardcoded passwords exist in code. Set your strong salted-bcrypt password once via 6-digit Gmail OTP sent strictly to{' '}
+                      <strong>{masterEmail}</strong>.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGateView('reset_form');
+                        setLoginError('');
+                        setLoginInfo('');
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-extrabold transition"
+                    >
+                      Setup Admin Password via Gmail OTP →
+                    </button>
+                  </div>
+                )}
                 <div>
                   <label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-500 mb-1">
                     ADMIN USERNAME OR EMAIL
@@ -1142,6 +1214,55 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
               {trafficStats.botCount} Bots • {trafficStats.vpnCount} VPN blocked
             </div>
           </div>
+        </div>
+
+        {/* 1-Click Launch Mode Toggle Card (Free Mode <-> Paid Mode) */}
+        <div
+          className={`saas-card p-4 sm:p-5 border-2 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+            liveSettings.isFreeLaunchMode !== false
+              ? 'border-emerald-300 bg-emerald-50/60'
+              : 'border-purple-300 bg-purple-50/50'
+          }`}
+        >
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-slate-700">
+              <Sparkles className="w-3.5 h-3.5 text-purple-600" />
+              1-Click Website Access Mode Control
+            </div>
+            <div className="text-sm sm:text-base font-extrabold text-slate-900">
+              {liveSettings.isFreeLaunchMode !== false
+                ? '100% Free Launch Mode is ACTIVE (All Tools & JSON/Excel Exports Free)'
+                : 'Paid Subscription Mode is ACTIVE (Pricing Plans & Export Locks Enforced)'}
+            </div>
+            <p className="text-xs text-slate-600">
+              {liveSettings.isFreeLaunchMode !== false
+                ? 'Visitors can export GSTR-1/3B JSON and colored Excel freely with zero paywall. Click the button to enable paid plans anytime.'
+                : 'Premium GSTR-1/3B JSON and colored Excel exports require an approved UPI plan. Click to re-enable 100% Free Launch Mode.'}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            disabled={savingSettings}
+            onClick={handleToggleLaunchMode}
+            className={`px-5 py-3 rounded-xl text-xs font-extrabold shadow-md shrink-0 transition inline-flex items-center gap-2 ${
+              liveSettings.isFreeLaunchMode !== false
+                ? 'bg-slate-950 hover:bg-purple-700 text-white'
+                : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+            }`}
+          >
+            {liveSettings.isFreeLaunchMode !== false ? (
+              <>
+                <Lock className="w-4 h-4" />
+                <span>Switch to Paid Subscription Mode</span>
+              </>
+            ) : (
+              <>
+                <Unlock className="w-4 h-4" />
+                <span>Switch to 100% Free Launch Mode</span>
+              </>
+            )}
+          </button>
         </div>
 
         {/* Responsive Multi-Row Grid Navigation */}
@@ -1594,14 +1715,16 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-fade-up">
             <div className="lg:col-span-7 saas-card p-6 space-y-4">
               <h2 className="text-base font-extrabold text-slate-900">
-                DPDP-Consented Traffic Source Breakdown
+                DPDP-Consented Traffic Source Breakdown ({trafficStats.total} Total Consented)
               </h2>
               <div className="space-y-3.5 pt-2">
                 {[
                   { name: 'WhatsApp', count: trafficStats.WhatsApp, bar: 'bg-emerald-500', badge: 'bg-emerald-100 text-emerald-800' },
                   { name: 'Instagram', count: trafficStats.Instagram, bar: 'bg-pink-500', badge: 'bg-pink-100 text-pink-800' },
                   { name: 'Facebook', count: trafficStats.Facebook, bar: 'bg-blue-600', badge: 'bg-blue-100 text-blue-800' },
-                  { name: 'Others (Direct / Search)', count: trafficStats.Others, bar: 'bg-purple-600', badge: 'bg-purple-100 text-purple-800' },
+                  { name: 'Google / Search Engines', count: trafficStats.googleSearch, bar: 'bg-amber-500', badge: 'bg-amber-100 text-amber-800' },
+                  { name: 'Direct Visits', count: trafficStats.directVisits, bar: 'bg-purple-600', badge: 'bg-purple-100 text-purple-800' },
+                  { name: 'Other Referrals', count: trafficStats.otherReferrals, bar: 'bg-slate-500', badge: 'bg-slate-100 text-slate-700' },
                 ].map((ch) => {
                   const pct =
                     trafficStats.total > 0 ? Math.round((ch.count / trafficStats.total) * 100) : 0;
@@ -1626,9 +1749,23 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
 
             <div className="lg:col-span-5 saas-card p-6 space-y-4">
               <h2 className="text-base font-extrabold text-slate-900">
-                Security &amp; Traffic Hygiene Summary
+                Device Split &amp; Security Hygiene Summary
               </h2>
               <div className="space-y-3 text-xs">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="p-3 rounded-xl bg-purple-50 border border-purple-200 flex items-center justify-between">
+                    <span className="font-bold text-purple-900">Mobile</span>
+                    <span className="text-base font-extrabold text-purple-700">
+                      {trafficStats.mobileCount}
+                    </span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
+                    <span className="font-bold text-slate-800">Desktop</span>
+                    <span className="text-base font-extrabold text-slate-900">
+                      {trafficStats.desktopCount}
+                    </span>
+                  </div>
+                </div>
                 <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between">
                   <span className="font-bold text-emerald-900">Verified Indian Human Traffic</span>
                   <span className="text-base font-extrabold text-emerald-700">
@@ -1660,7 +1797,7 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
                 DPDP Act Consented Visitor Log &amp; Bot/VPN Filter
               </h2>
               <div className="flex flex-wrap gap-1.5">
-                {['ALL', 'Verified Human', 'Facebook', 'WhatsApp', 'Instagram', 'Others', 'VPN', 'Bot'].map(
+                {['ALL', 'Verified Human', 'Instagram', 'WhatsApp', 'Facebook', 'Google Search', 'Direct', 'VPN', 'Bot'].map(
                   (f) => (
                     <button
                       key={f}
@@ -1702,7 +1839,7 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
                       <tr key={`${row.timestampMs}_${idx}`} className="hover:bg-purple-50/40">
                         <td className="py-2.5 pr-3">
                           <span className="px-2.5 py-0.5 rounded-full bg-purple-100 text-purple-800 font-extrabold">
-                            {row.source || 'Others'}
+                            {row.channelDetail || row.source || 'Direct'}
                           </span>
                         </td>
                         <td className="py-2.5 px-3">

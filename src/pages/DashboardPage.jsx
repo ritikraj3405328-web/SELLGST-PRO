@@ -27,17 +27,19 @@ import {
   dispatchColorfulEmail,
   fetchLivePricing,
   DEFAULT_PRICING_PLANS,
+  DEFAULT_SYSTEM_CONFIG,
 } from '../firebase/config';
 import { buildPlanLockNoticeTemplate } from '../utils/emailTemplates';
 import { MARKETPLACE_ANALYTICS, MARKETPLACES_LIST } from '../data/mockAnalytics';
 import { exportExecutiveExcelReport } from '../utils/excelExport';
+import { validateUploadedFiles } from '../utils/security';
 import {
   requestBrowserNotificationPermission,
   getBrowserNotificationStatus,
   sendSystemPushNotification,
 } from '../utils/pushNotifier';
 
-export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }) {
+export default function DashboardPage({ currentUser, systemConfig, onOpenAuth, onUserUpdated }) {
   const fileInputRef = useRef(null);
   const navigate = useNavigate();
 
@@ -88,7 +90,10 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
     return () => unsubscribe();
   }, [currentUser?.userId, onUserUpdated]);
 
+  const isFreeLaunch =
+    (systemConfig?.isFreeLaunchMode ?? DEFAULT_SYSTEM_CONFIG.isFreeLaunchMode) !== false;
   const lockStatus = currentUser ? evaluatePlanLockStatus(currentUser) : { isLocked: true, daysLeft: 0 };
+  const canExportFiles = isFreeLaunch || !lockStatus.isLocked;
 
   useEffect(() => {
     if (!currentUser || !lockStatus.isLocked || currentUser.lockEmailSent) return;
@@ -195,6 +200,15 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
     if (!file) return;
     setUploadError('');
     setUploadSuccess('');
+
+    const fileValidation = validateUploadedFiles([file], {
+      allowedExtensions: ['csv', 'xlsx', 'xls'],
+      maxSizeMb: 25,
+    });
+    if (!fileValidation.valid) {
+      setUploadError(fileValidation.error);
+      return;
+    }
 
     try {
       const buffer = await file.arrayBuffer();
@@ -343,7 +357,7 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
   };
 
   const handleDownloadExcel = async () => {
-    if (lockStatus.isLocked) {
+    if (!canExportFiles) {
       navigate('/pricing');
       return;
     }
@@ -398,14 +412,18 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
             disabled={exporting}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-extrabold shadow-sm transition"
           >
-            {lockStatus.isLocked ? (
+            {!canExportFiles ? (
               <>
                 <Lock className="w-3.5 h-3.5 text-amber-300" /> Upgrade to Export Excel
               </>
             ) : (
               <>
                 <Download className="w-3.5 h-3.5" />
-                {exporting ? 'Building Excel...' : 'Export Colored Excel'}
+                {exporting
+                  ? 'Building Excel...'
+                  : isFreeLaunch
+                  ? 'Export Colored Excel (Free)'
+                  : 'Export Colored Excel'}
               </>
             )}
           </button>
@@ -467,8 +485,8 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
         </div>
       )}
 
-      {/* Automatic Cycle Lock Alert Banner */}
-      {lockStatus.isLocked && (
+      {/* Automatic Cycle Lock Alert Banner (Hidden during 100% Free Launch Offer) */}
+      {!isFreeLaunch && lockStatus.isLocked && (
         <div className="mb-6 p-5 rounded-2xl bg-red-50 border-2 border-red-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-fade-up">
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-xl bg-red-100 text-red-700 flex items-center justify-center shrink-0">
@@ -789,9 +807,9 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
         <div className="space-y-6 animate-fade-up">
           <div className="saas-card p-5 border-purple-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <h3 className="text-sm font-extrabold text-slate-900">
+              <h2 className="text-sm font-extrabold text-slate-900">
                 Active Subscription &amp; Admin Verification Policy
-              </h3>
+              </h2>
               <p className="text-xs text-slate-600 mt-1">
                 Active Plan: <strong>{currentUser.planName || 'Starter Free'}</strong> • Status:{' '}
                 <strong className={lockStatus.isLocked ? 'text-red-600' : 'text-emerald-700'}>
@@ -824,9 +842,9 @@ export default function DashboardPage({ currentUser, onOpenAuth, onUserUpdated }
                   <div className="text-[10px] font-extrabold uppercase text-purple-600">
                     {plan.badge}
                   </div>
-                  <h4 className="font-display text-base font-extrabold text-slate-900 mt-1">
+                  <h3 className="font-display text-base font-extrabold text-slate-900 mt-1">
                     {plan.name}
-                  </h4>
+                  </h3>
                   <div className="mt-2 flex items-baseline gap-1">
                     <span className="font-display text-2xl font-extrabold text-slate-900">
                       ₹{Number(plan.price).toLocaleString('en-IN')}

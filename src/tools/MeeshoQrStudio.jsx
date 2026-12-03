@@ -20,6 +20,7 @@ import {
   generateSampleShippingLabelsPdf,
   triggerBlobDownload,
 } from '../utils/pdfEngine';
+import { validateUploadedFiles } from '../utils/security';
 
 const SAVED_MEESHO_STORES_KEY = 'sellgst_pro_meesho_stores_v2';
 
@@ -173,8 +174,16 @@ export default function MeeshoQrStudio() {
   const handleFilesSelected = async (fileList) => {
     setErrorMsg('');
     setStatusMsg('');
+    const check = validateUploadedFiles(fileList, {
+      allowedExtensions: ['pdf', 'zip'],
+      maxSizeMb: 25,
+    });
+    if (!check.valid) {
+      setErrorMsg(check.error);
+      return;
+    }
     try {
-      const extracted = await extractPdfBuffersFromFiles(fileList);
+      const extracted = await extractPdfBuffersFromFiles(check.files);
       if (!extracted.length) {
         setErrorMsg('Please drop a valid Meesho shipping label .PDF or .ZIP bundle.');
         return;
@@ -627,9 +636,9 @@ export default function MeeshoQrStudio() {
 
       <div className="mt-10 space-y-6">
         <div className="saas-card p-6">
-          <h3 className="font-display text-base font-extrabold text-slate-900 mb-3">
+          <h2 className="font-display text-base font-extrabold text-slate-900 mb-3">
             How to use Meesho Store QR Sticker
-          </h3>
+          </h2>
           <ol className="space-y-2 text-xs sm:text-sm text-slate-600 list-decimal list-inside">
             <li>Type your Meesho store name (auto-builds meesho.com/&lt;store&gt;) and click Save links.</li>
             <li>Upload your bulk shipping label PDF or ZIP downloaded from Meesho Supplier Panel.</li>

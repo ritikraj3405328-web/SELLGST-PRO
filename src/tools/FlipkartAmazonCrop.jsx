@@ -14,6 +14,7 @@ import {
   cropAndMergeThermalLabels,
   triggerBlobDownload,
 } from '../utils/pdfEngine';
+import { validateUploadedFiles } from '../utils/security';
 
 export default function FlipkartAmazonCrop() {
   const fileInputRef = useRef(null);
@@ -31,7 +32,7 @@ export default function FlipkartAmazonCrop() {
   const [footerNote, setFooterNote] = useState('Handle With Care • Thank You for Your Order!');
   const [attachQr, setAttachQr] = useState(false);
   const [storeName, setStoreName] = useState('SELLGST-PRO SELLER');
-  const [qrLink, setQrLink] = useState('https://ritikraj3405328-web.github.io/SELLGST-PRO/');
+  const [qrLink, setQrLink] = useState('https://sellgst-pro.pages.dev/');
 
   const [processing, setProcessing] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
@@ -61,8 +62,16 @@ export default function FlipkartAmazonCrop() {
   const handleFilesSelected = async (fileList) => {
     setErrorMsg('');
     setStatusMsg('');
+    const check = validateUploadedFiles(fileList, {
+      allowedExtensions: ['pdf', 'zip'],
+      maxSizeMb: 25,
+    });
+    if (!check.valid) {
+      setErrorMsg(check.error);
+      return;
+    }
     try {
-      const extracted = await extractPdfBuffersFromFiles(fileList);
+      const extracted = await extractPdfBuffersFromFiles(check.files);
       if (!extracted.length) {
         setErrorMsg(`Please select a valid ${portalDisplayName} shipping label .PDF or .ZIP.`);
         return;
@@ -309,7 +318,7 @@ export default function FlipkartAmazonCrop() {
                 type="url"
                 value={qrLink}
                 onChange={(e) => setQrLink(e.target.value)}
-                placeholder="https://ritikraj3405328-web.github.io/SELLGST-PRO/"
+                placeholder="https://sellgst-pro.pages.dev/"
                 className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs outline-none focus:border-purple-500"
               />
             </div>

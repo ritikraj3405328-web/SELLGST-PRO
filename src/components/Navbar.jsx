@@ -186,6 +186,7 @@ export default function Navbar({ currentUser, systemConfig, onOpenAuth, onLogout
   const navigate = useNavigate();
   const lockStatus = currentUser ? evaluatePlanLockStatus(currentUser) : null;
   const activeCfg = { ...DEFAULT_SYSTEM_CONFIG, ...(systemConfig || {}) };
+  const isFreeLaunch = activeCfg.isFreeLaunchMode !== false;
   const whatsappNumber = String(activeCfg.supportWhatsapp || '919661692365').replace(/\D/g, '');
 
   useEffect(() => {
@@ -208,8 +209,12 @@ export default function Navbar({ currentUser, systemConfig, onOpenAuth, onLogout
       {/* Top Promo Strip */}
       <div className="purple-band-gradient text-white text-center px-3 py-1.5 text-[11px] sm:text-xs font-semibold">
         <span className="inline-flex items-center gap-1.5 flex-wrap justify-center">
-          <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-          <span>32+ Free RAM Tools • GSTR-1 &amp; GSTR-3B • Plans from ₹199</span>
+          <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
+          <span>
+            {isFreeLaunch
+              ? 'Launch Offer: All 32+ Seller Tools, GSTR-1/3B JSON & Excel 100% Free'
+              : '32+ Free RAM Tools • GSTR-1 & GSTR-3B • Plans from ₹199'}
+          </span>
           <button
             type="button"
             onClick={() => navigate('/sample-report')}

@@ -19,9 +19,10 @@ import {
   cropAndMergeThermalLabels,
   triggerBlobDownload,
 } from '../utils/pdfEngine';
+import { validateUploadedFiles } from '../utils/security';
 
 const TEMPLATE_STORAGE_KEY = 'sellgst_pro_brand_qr_template_v2';
-const DEFAULT_LIVE_URL = 'https://ritikraj3405328-web.github.io/SELLGST-PRO/';
+const DEFAULT_LIVE_URL = 'https://sellgst-pro.pages.dev/';
 
 export default function ThermalQrStudio() {
   const fileInputRef = useRef(null);
@@ -101,8 +102,16 @@ export default function ThermalQrStudio() {
   const handleFilesSelected = async (fileList) => {
     setErrorMsg('');
     setStatusMsg('');
+    const check = validateUploadedFiles(fileList, {
+      allowedExtensions: ['pdf', 'zip'],
+      maxSizeMb: 25,
+    });
+    if (!check.valid) {
+      setErrorMsg(check.error);
+      return;
+    }
     try {
-      const extracted = await extractPdfBuffersFromFiles(fileList);
+      const extracted = await extractPdfBuffersFromFiles(check.files);
       if (!extracted.length) {
         setErrorMsg('No valid .PDF files found inside selection. Please upload a .PDF or .ZIP.');
         return;

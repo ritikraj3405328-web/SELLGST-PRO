@@ -16,6 +16,7 @@ import {
   sortAndImposeBulkLabels,
   triggerBlobDownload,
 } from '../utils/pdfEngine';
+import { validateUploadedFiles } from '../utils/security';
 
 export default function BulkLabelSorter() {
   const fileInputRef = useRef(null);
@@ -36,8 +37,16 @@ export default function BulkLabelSorter() {
     setErrorMsg('');
     setStatusMsg('');
     setGroupSummary([]);
+    const check = validateUploadedFiles(fileList, {
+      allowedExtensions: ['pdf', 'zip'],
+      maxSizeMb: 25,
+    });
+    if (!check.valid) {
+      setErrorMsg(check.error);
+      return;
+    }
     try {
-      const extracted = await extractPdfBuffersFromFiles(fileList);
+      const extracted = await extractPdfBuffersFromFiles(check.files);
       if (!extracted.length) {
         setErrorMsg('Please drop marketplace .ZIP bundles or .PDF label files.');
         return;

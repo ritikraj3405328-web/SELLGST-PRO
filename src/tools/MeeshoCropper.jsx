@@ -13,6 +13,7 @@ import {
   sortAndImposeBulkLabels,
   triggerBlobDownload,
 } from '../utils/pdfEngine';
+import { validateUploadedFiles } from '../utils/security';
 
 export default function MeeshoCropper() {
   const fileInputRef = useRef(null);
@@ -23,7 +24,7 @@ export default function MeeshoCropper() {
   const [includeInvoice, setIncludeInvoice] = useState(false);
   const [sortBy, setSortBy] = useState('courier_sku');
   const [footerNote, setFooterNote] = useState('Thank you for shopping with us!');
-  const [qrLink, setQrLink] = useState('https://ritikraj3405328-web.github.io/SELLGST-PRO/');
+  const [qrLink, setQrLink] = useState('https://sellgst-pro.pages.dev/');
 
   const [processing, setProcessing] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
@@ -32,8 +33,16 @@ export default function MeeshoCropper() {
   const handleFiles = async (fileList) => {
     setErrorMsg('');
     setStatusMsg('');
+    const check = validateUploadedFiles(fileList, {
+      allowedExtensions: ['pdf', 'zip'],
+      maxSizeMb: 25,
+    });
+    if (!check.valid) {
+      setErrorMsg(check.error);
+      return;
+    }
     try {
-      const extracted = await extractPdfBuffersFromFiles(fileList);
+      const extracted = await extractPdfBuffersFromFiles(check.files);
       if (!extracted.length) {
         setErrorMsg('Please select a valid Meesho shipping label .PDF or .ZIP file.');
         return;
@@ -225,7 +234,7 @@ export default function MeeshoCropper() {
               type="url"
               value={qrLink}
               onChange={(e) => setQrLink(e.target.value)}
-              placeholder="https://ritikraj3405328-web.github.io/SELLGST-PRO/"
+              placeholder="https://sellgst-pro.pages.dev/"
               className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-800 outline-none focus:border-purple-500"
             />
           </div>

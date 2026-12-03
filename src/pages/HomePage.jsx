@@ -20,7 +20,7 @@ import {
   SELLER_TESTIMONIALS,
   FAQ_ITEMS,
 } from '../data/mockAnalytics';
-import { DEFAULT_PRICING_PLANS, fetchLivePricing } from '../firebase/config';
+import { DEFAULT_PRICING_PLANS, DEFAULT_SYSTEM_CONFIG, fetchLivePricing } from '../firebase/config';
 
 const HERO_CHARACTER_IMAGES = [
   './images/anika-thinking.webp',
@@ -146,12 +146,13 @@ const PROFIT_VELOCITY_BARS = [
   { month: 'Nov', heightPct: 100, profit: '₹2.48L' },
 ];
 
-export default function HomePage({ onOpenAuth }) {
+export default function HomePage({ onOpenAuth, systemConfig }) {
   const navigate = useNavigate();
   const [slideIdx, setSlideIdx] = useState(0);
   const [selectedMpKey, setSelectedMpKey] = useState('all');
   const [openFaqIdx, setOpenFaqIdx] = useState(0);
   const [pricingPlans, setPricingPlans] = useState(DEFAULT_PRICING_PLANS);
+  const isFreeLaunch = (systemConfig?.isFreeLaunchMode ?? DEFAULT_SYSTEM_CONFIG.isFreeLaunchMode) !== false;
 
   // Reset auto-advance timer whenever user manually switches slide
   useEffect(() => {
@@ -220,7 +221,7 @@ export default function HomePage({ onOpenAuth }) {
             <div className="absolute inset-6 rounded-full bg-purple-400/25 blur-2xl pointer-events-none" />
             <img
               src={currentHeroImg}
-              alt="SellGst-Pro Seller Assistant"
+              alt="SellGst-Pro Seller Assistant Anika helping Indian eCommerce sellers"
               loading="eager"
               decoding="async"
               className="relative z-10 w-full h-auto mx-auto drop-shadow-[0_18px_28px_rgba(109,40,217,0.22)] transition-all duration-300"
@@ -391,7 +392,7 @@ export default function HomePage({ onOpenAuth }) {
             <div className="flex items-center gap-3">
               <img
                 src="./images/dashboard.webp"
-                alt="Dashboard"
+                alt="SellGst-Pro Multi-Marketplace Profit Dashboard Preview"
                 loading="eager"
                 className="w-9 h-9 rounded-xl object-contain bg-purple-50 p-1"
               />
@@ -600,7 +601,7 @@ export default function HomePage({ onOpenAuth }) {
               <div className="flex items-center gap-3">
                 <img
                   src="./images/anika.webp"
-                  alt="SellGst-Pro Avatar"
+                  alt="Anika SellGst-Pro GST and Profit Assistant"
                   loading="eager"
                   className="w-11 h-11 rounded-2xl object-cover border border-purple-200 shadow-xs"
                 />
@@ -672,7 +673,7 @@ export default function HomePage({ onOpenAuth }) {
                   <div className="flex items-center gap-3">
                     <img
                       src="./images/anika-trust.webp"
-                      alt="Trusted Analytics"
+                      alt="Trusted 8-Marketplace Cashflow Growth Analytics"
                       loading="eager"
                       className="w-12 h-12 rounded-2xl object-contain bg-purple-50 p-1"
                     />
@@ -918,6 +919,12 @@ export default function HomePage({ onOpenAuth }) {
       <section className="py-16 bg-white border-b border-slate-200/80">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-2xl mx-auto mb-10">
+            {isFreeLaunch && (
+              <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-emerald-100 border border-emerald-200 text-emerald-800 text-[11px] font-extrabold uppercase tracking-wider mb-3">
+                <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                Launch Offer: All Tools &amp; Exports 100% Free Right Now
+              </div>
+            )}
             <h2 className="font-display text-2xl sm:text-4xl font-extrabold text-slate-900">
               Simple, <span className="text-purple-600">honest pricing</span>
             </h2>

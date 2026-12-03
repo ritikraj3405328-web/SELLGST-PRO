@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import { runPdfToolkitAction, triggerBlobDownload } from '../utils/pdfEngine';
+import { validateUploadedFiles } from '../utils/security';
 
 const ALL_15_PDF_TOOLS = [
   {
@@ -209,12 +210,20 @@ export default function PdfToolkit() {
   const handleFilesAdded = (fileList) => {
     setErrorMsg('');
     setStatusMsg('');
-    const incoming = Array.from(fileList || []);
-    if (!incoming.length) return;
+    const allowedExtensions =
+      activeToolId === 'images_to_pdf' ? ['jpg', 'jpeg', 'png', 'webp'] : ['pdf'];
+    const check = validateUploadedFiles(fileList, {
+      allowedExtensions,
+      maxSizeMb: 25,
+    });
+    if (!check.valid) {
+      setErrorMsg(check.error);
+      return;
+    }
     if (activeTool.multiple) {
-      setFiles((prev) => [...prev, ...incoming]);
+      setFiles((prev) => [...prev, ...check.files]);
     } else {
-      setFiles([incoming[0]]);
+      setFiles([check.files[0]]);
     }
   };
 

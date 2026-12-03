@@ -13,9 +13,9 @@ import {
 } from 'lucide-react';
 import { MARKETPLACES_LIST, MARKETPLACE_ANALYTICS } from '../data/mockAnalytics';
 import { exportExecutiveExcelReport } from '../utils/excelExport';
-import { evaluatePlanLockStatus } from '../firebase/config';
+import { evaluatePlanLockStatus, DEFAULT_SYSTEM_CONFIG } from '../firebase/config';
 
-export default function SampleReport({ currentUser, onOpenAuth }) {
+export default function SampleReport({ currentUser, systemConfig, onOpenAuth }) {
   const [selectedKey, setSelectedKey] = useState('all');
   const [activeTab, setActiveTab] = useState('overview');
   const [exporting, setExporting] = useState(false);
@@ -23,16 +23,19 @@ export default function SampleReport({ currentUser, onOpenAuth }) {
 
   const data = MARKETPLACE_ANALYTICS[selectedKey] || MARKETPLACE_ANALYTICS.all;
   const k = data.kpis;
+  const isFreeLaunch =
+    (systemConfig?.isFreeLaunchMode ?? DEFAULT_SYSTEM_CONFIG.isFreeLaunchMode) !== false;
   const lockStatus = currentUser ? evaluatePlanLockStatus(currentUser) : { isLocked: true };
   const isFreePlanOnly = currentUser && (!currentUser.planId || currentUser.planId === 'free');
-  const canDownloadExcel = Boolean(currentUser && !lockStatus.isLocked && !isFreePlanOnly);
+  const canDownloadExcel =
+    isFreeLaunch || Boolean(currentUser && !lockStatus.isLocked && !isFreePlanOnly);
 
   const formatINR = (val) =>
     `₹${Number(val || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
 
   const handleExcelDownload = async () => {
     setExportNotice('');
-    if (!currentUser) {
+    if (!isFreeLaunch && !currentUser) {
       onOpenAuth(
         'signup',
         'Verify your email via 6-digit OTP to download the 2-Tab Colored Executive Excel Report.'
@@ -87,7 +90,11 @@ export default function SampleReport({ currentUser, onOpenAuth }) {
             ) : (
               <Download className="w-4 h-4" />
             )}
-            {exporting ? 'Generating Colored Excel...' : 'Download Executive Excel (.XLSX)'}
+            {exporting
+              ? 'Generating Colored Excel...'
+              : isFreeLaunch
+              ? 'Download Executive Excel (100% Free)'
+              : 'Download Executive Excel (.XLSX)'}
           </button>
 
           <Link
@@ -248,9 +255,9 @@ export default function SampleReport({ currentUser, onOpenAuth }) {
             <div className="saas-card p-5">
               <div className="flex items-center justify-between mb-4">
                 <div>
-                  <h3 className="text-sm font-extrabold text-slate-900">
+                  <h2 className="text-sm font-extrabold text-slate-900">
                     Weekly Settlement vs Net Profit Trend
-                  </h3>
+                  </h2>
                   <p className="text-xs text-slate-500">Visual cashflow comparison across cycle</p>
                 </div>
                 <TrendingUp className="w-4 h-4 text-purple-600" />
@@ -291,9 +298,9 @@ export default function SampleReport({ currentUser, onOpenAuth }) {
             </div>
 
             <div className="saas-card p-5">
-              <h3 className="text-sm font-extrabold text-slate-900 mb-3">
+              <h2 className="text-sm font-extrabold text-slate-900 mb-3">
                 Marketplace Fee &amp; Tax Deductions Breakdown
-              </h3>
+              </h2>
               <div className="space-y-3">
                 {data.feeBreakdown.map((fee) => (
                   <div key={fee.label}>
@@ -321,9 +328,9 @@ export default function SampleReport({ currentUser, onOpenAuth }) {
                 <div className="text-[10px] font-bold uppercase tracking-wider text-purple-200">
                   Executive Analyst Panel
                 </div>
-                <h3 className="text-sm font-extrabold">
+                <h2 className="text-sm font-extrabold">
                   Business Health — Key Ratios
-                </h3>
+                </h2>
               </div>
 
               <div className="divide-y divide-slate-100 text-xs">
@@ -395,9 +402,9 @@ export default function SampleReport({ currentUser, onOpenAuth }) {
       {activeTab === 'state_sku' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-fade-up">
           <div className="lg:col-span-5 saas-card p-5">
-            <h3 className="text-sm font-extrabold text-slate-900 mb-3">
+            <h2 className="text-sm font-extrabold text-slate-900 mb-3">
               State-Wise Sales &amp; Returns
-            </h3>
+            </h2>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
@@ -427,9 +434,9 @@ export default function SampleReport({ currentUser, onOpenAuth }) {
           </div>
 
           <div className="lg:col-span-7 saas-card p-5">
-            <h3 className="text-sm font-extrabold text-slate-900 mb-3">
+            <h2 className="text-sm font-extrabold text-slate-900 mb-3">
               SKU-Level Profitability Audit
-            </h3>
+            </h2>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>

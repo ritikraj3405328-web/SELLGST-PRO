@@ -6,7 +6,7 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
-const LIVE_SITE_URL = 'https://ritikraj3405328-web.github.io/SELLGST-PRO';
+const LIVE_SITE_URL = 'https://sellgst-pro.pages.dev';
 
 function wrapEmailLayout({ accentHeaderBg, badgeText, badgeBg, badgeColor, headline, subheadline, innerHtml }) {
   return `<!DOCTYPE html>
@@ -140,7 +140,7 @@ export function buildWelcomeEmailTemplate({ name, email, phone, planName, expiry
     </table>
 
     <div style="text-align:center;margin-top:22px;">
-      <a href="${LIVE_SITE_URL}/#/dashboard" style="display:inline-block;background-color:#7c3aed;color:#ffffff;font-size:13px;font-weight:800;text-decoration:none;padding:13px 26px;border-radius:12px;">
+      <a href="${LIVE_SITE_URL}/dashboard" style="display:inline-block;background-color:#7c3aed;color:#ffffff;font-size:13px;font-weight:800;text-decoration:none;padding:13px 26px;border-radius:12px;">
         Open Seller Dashboard &rarr;
       </a>
     </div>
@@ -211,7 +211,7 @@ export function buildAdminLeadAlertTemplate({
     </table>
 
     <div style="text-align:center;margin-top:20px;">
-      <a href="${LIVE_SITE_URL}/#/admin" style="display:inline-block;background-color:#0f172a;color:#ffffff;font-size:12px;font-weight:800;text-decoration:none;padding:12px 22px;border-radius:10px;">
+      <a href="${LIVE_SITE_URL}/admin" style="display:inline-block;background-color:#0f172a;color:#ffffff;font-size:12px;font-weight:800;text-decoration:none;padding:12px 22px;border-radius:10px;">
         Open Admin Console &rarr;
       </a>
     </div>
@@ -247,7 +247,7 @@ export function buildPaymentApprovedTemplate({ name, planName, amount, utrNumber
       </p>
     </div>
     <div style="text-align:center;margin-top:20px;">
-      <a href="${LIVE_SITE_URL}/#/dashboard" style="display:inline-block;background-color:#059669;color:#ffffff;font-size:13px;font-weight:800;text-decoration:none;padding:13px 26px;border-radius:12px;">
+      <a href="${LIVE_SITE_URL}/dashboard" style="display:inline-block;background-color:#059669;color:#ffffff;font-size:13px;font-weight:800;text-decoration:none;padding:13px 26px;border-radius:12px;">
         Open Unlocked Dashboard &rarr;
       </a>
     </div>
@@ -285,7 +285,7 @@ export function buildPlanLockNoticeTemplate({ name, email, planName, lockedAtStr
     </div>
 
     <div style="text-align:center;margin-top:22px;">
-      <a href="${LIVE_SITE_URL}/#/pricing" style="display:inline-block;background-color:#7c3aed;color:#ffffff;font-size:13px;font-weight:800;text-decoration:none;padding:13px 26px;border-radius:12px;">
+      <a href="${LIVE_SITE_URL}/pricing" style="display:inline-block;background-color:#7c3aed;color:#ffffff;font-size:13px;font-weight:800;text-decoration:none;padding:13px 26px;border-radius:12px;">
         Renew Plan &amp; Unlock &rarr;
       </a>
     </div>

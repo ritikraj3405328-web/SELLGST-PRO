@@ -4,8 +4,13 @@ import tailwindcss from 'tailwindcss';
 import autoprefixer from 'autoprefixer';
 
 export default defineConfig({
-  base: './',
+  base: '/',
   plugins: [react()],
+  server: {
+    host: '0.0.0.0',
+    port: 3000,
+    allowedHosts: 'all',
+  },
   css: {
     postcss: {
       plugins: [tailwindcss(), autoprefixer()],

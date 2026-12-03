@@ -29,6 +29,7 @@ import {
   fetchLiveSystemConfig,
   DEFAULT_SYSTEM_CONFIG,
 } from './firebase/config';
+import { useRouteSeo } from './utils/seoMeta';
 
 const ACTIVE_USER_SESSION_KEY = 'sellgst_pro_active_seller_v2';
 
@@ -41,6 +42,7 @@ function ScrollToTop() {
 }
 
 export default function App() {
+  useRouteSeo();
   const location = useLocation();
   const isAdminRoute = location.pathname.startsWith('/admin');
 
@@ -156,7 +158,13 @@ export default function App() {
           />
           <Route
             path="/sample-report"
-            element={<SampleReport currentUser={currentUser} onOpenAuth={handleOpenAuth} />}
+            element={
+              <SampleReport
+                currentUser={currentUser}
+                systemConfig={systemConfig}
+                onOpenAuth={handleOpenAuth}
+              />
+            }
           />
           <Route
             path="/marketplace/:marketplaceId"
@@ -197,7 +205,13 @@ export default function App() {
           <Route path="/tools/image-sku-studio" element={<ImageSkuStudio />} />
           <Route
             path="/tools/gstr1-filing"
-            element={<Gstr1FilingStudio currentUser={currentUser} onOpenAuth={handleOpenAuth} />}
+            element={
+              <Gstr1FilingStudio
+                currentUser={currentUser}
+                systemConfig={systemConfig}
+                onOpenAuth={handleOpenAuth}
+              />
+            }
           />
 
           {/* 4-Layer Protected Admin Console */}

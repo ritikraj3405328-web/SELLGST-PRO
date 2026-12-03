@@ -57,6 +57,7 @@ export const DEFAULT_SYSTEM_CONFIG = {
   supportEmail: (import.meta.env.VITE_ADMIN_ALERT_EMAIL || 'ritikraj3405328@gmail.com').trim(),
   upiId: '9661692365@naviaxis',
   upiPayeeName: 'SellGst-Pro',
+  isFreeLaunchMode: true,
 };
 
 export const DEFAULT_PRICING_PLANS = [
@@ -593,6 +594,11 @@ export async function logConsentedTraffic(trafficData = {}) {
 
   const entry = {
     source: normalizedSource,
+    channelDetail: String(trafficData.channelDetail || normalizedSource),
+    trafficCategory: String(
+      trafficData.trafficCategory ||
+        (trafficData.isBot ? 'Bot' : trafficData.isVpn ? 'VPN' : 'Verified Human')
+    ),
     isBot: Boolean(trafficData.isBot),
     isVpn: Boolean(trafficData.isVpn),
     deviceType: String(trafficData.deviceType || 'Mobile'),
@@ -654,19 +660,28 @@ export async function fetchTrafficLogsForAdmin() {
     localLogs = [];
   }
 
+  let remoteLogs = [];
   if (isFirebaseConfigured && db) {
     try {
-      const q = query(collection(db, 'dpdp_traffic'), orderBy('timestampMs', 'desc'), limit(150));
+      const q = query(collection(db, 'dpdp_traffic'), orderBy('timestampMs', 'desc'), limit(250));
       const snap = await getDocs(q);
-      const remoteLogs = [];
       snap.forEach((d) => remoteLogs.push(d.data()));
-      if (remoteLogs.length > 0) return remoteLogs;
     } catch {
-      // Fallback
+      // Fallback to local logs
     }
   }
 
-  return localLogs.sort((a, b) => (Number(b.timestampMs) || 0) - (Number(a.timestampMs) || 0));
+  const dedupMap = new Map();
+  [...remoteLogs, ...localLogs].forEach((row) => {
+    const key = `${row.timestampMs || 0}_${row.source || 'Others'}_${row.landingPath || '/'}`;
+    if (!dedupMap.has(key)) {
+      dedupMap.set(key, row);
+    }
+  });
+
+  return Array.from(dedupMap.values()).sort(
+    (a, b) => (Number(b.timestampMs) || 0) - (Number(a.timestampMs) || 0)
+  );
 }
 
 export async function ensureFirebaseAdminSession(email, password) {
@@ -734,7 +749,7 @@ export async function dispatchColorfulEmail({ to, subject, type, htmlBody, meta 
   }
 
   const webhookUrl = (import.meta.env.VITE_EMAIL_WEBHOOK_URL || '').trim();
-  const webhookSecret = (import.meta.env.VITE_WEBHOOK_SECRET || 'SGP_LOCK_9661_SECURE').trim();
+  const webhookSecret = (import.meta.env.VITE_WEBHOOK_SECRET || '').trim();
 
   if (webhookUrl) {
     try {

@@ -12,12 +12,18 @@ export default function DpdpConsentBanner({ onConsentUpdated }) {
 
   useEffect(() => {
     const status = getDpdpConsentStatus();
+    let timer;
     if (!status.decided) {
-      const timer = setTimeout(() => setVisible(true), 600);
-      return () => clearTimeout(timer);
+      timer = setTimeout(() => setVisible(true), 600);
     } else if (status.accepted) {
       trackVisitorWithConsent(false);
     }
+    const handleOpen = () => setVisible(true);
+    window.addEventListener('sellgst-open-dpdp', handleOpen);
+    return () => {
+      if (timer) clearTimeout(timer);
+      window.removeEventListener('sellgst-open-dpdp', handleOpen);
+    };
   }, []);
 
   const handleDecision = async (accepted) => {
@@ -56,9 +62,9 @@ export default function DpdpConsentBanner({ onConsentUpdated }) {
               </button>
             </div>
 
-            <h3 className="text-sm font-bold text-slate-900 mt-2">
+            <h2 className="text-sm font-bold text-slate-900 mt-2">
               Your Privacy &amp; Browser-RAM Security Control
-            </h3>
+            </h2>
             <p className="text-xs text-slate-600 leading-relaxed mt-1">
               All label croppers, PDFs &amp; GSTR-1/3B scans run 100% inside your device RAM. With your consent, we log anonymous referral source (Facebook, WhatsApp, Instagram, Search) and bot/VPN security checks to protect SellGst-Pro.
             </p>

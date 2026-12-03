@@ -7,27 +7,34 @@ service cloud.firestore {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
     }
 
-    // Master Admin Verification (Updated New UID + Admin Email)
+    // Master Admin Verification (Authorized UIDs + Verified Admin Email)
     function isMasterAdmin() {
       return request.auth != null && (
         request.auth.uid == 'wjvtDfGzfWZAhIPR7SkkSaREMfo2' ||
+        request.auth.uid == 'dslj6E7AcoOl9FpX2HO86TkMFoR2' ||
         (request.auth.token.email != null &&
          request.auth.token.email.lower() == 'ritikraj3405328@gmail.com')
       );
     }
 
-    // 1. MASTER ADMIN VAULT
+    // 1. MASTER ADMIN VAULT (Updates strictly locked to authenticated Master Admin)
     match /admin_vault/{docId} {
       allow get: if docId == 'master_credentials';
       allow list: if false;
-      allow create, update: if docId == 'master_credentials'
-                            && request.resource.data.keys().hasAll(['username', 'passwordHash'])
-                            && request.resource.data.passwordHash is string
-                            && request.resource.data.passwordHash.matches('^\\$2[aby]\\$.{50,70}$');
+      allow create: if docId == 'master_credentials'
+                    && !exists(/databases/$(database)/documents/admin_vault/master_credentials)
+                    && request.resource.data.keys().hasAll(['username', 'passwordHash'])
+                    && request.resource.data.passwordHash is string
+                    && request.resource.data.passwordHash.matches('^\\$2[aby]\\$.{50,70}$');
+      allow update: if isMasterAdmin()
+                    && docId == 'master_credentials'
+                    && request.resource.data.keys().hasAll(['username', 'passwordHash'])
+                    && request.resource.data.passwordHash is string
+                    && request.resource.data.passwordHash.matches('^\\$2[aby]\\$.{50,70}$');
       allow delete: if false;
     }
 
-    // 2. LEGACY USERS COLLECTION (Auto-Filled by Setup Tool)
+    // 2. LEGACY USERS COLLECTION
     match /users/{userId} {
       allow read, write: if isMasterAdmin() || (request.auth != null && request.auth.uid == userId);
     }
@@ -70,6 +77,7 @@ service cloud.firestore {
                       && request.resource.data.email == resource.data.email
                       && (!('planExpiryMs' in request.resource.data) || request.resource.data.planExpiryMs <= resource.data.planExpiryMs)
                       && (!('planId' in request.resource.data) || request.resource.data.planId == resource.data.planId)
+                      && (!('planLocked' in request.resource.data) || request.resource.data.planLocked == resource.data.planLocked || request.resource.data.planLocked == true)
                       && (!('isAdmin' in request.resource.data) || request.resource.data.isAdmin == false)
                     );
 
@@ -102,7 +110,7 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 7. SYSTEM CONFIG
+    // 7. SYSTEM CONFIG (Includes isFreeLaunchMode, Support WhatsApp, Alert Email & UPI ID)
     match /system_config/{docId} {
       allow read: if true;
       allow create, update: if isMasterAdmin();

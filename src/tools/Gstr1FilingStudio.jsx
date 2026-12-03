@@ -26,7 +26,8 @@ import {
   exportGstr1CaWorkingExcel,
 } from '../utils/gstr1Engine';
 import { triggerBlobDownload } from '../utils/pdfEngine';
-import { evaluatePlanLockStatus } from '../firebase/config';
+import { DEFAULT_SYSTEM_CONFIG, evaluatePlanLockStatus } from '../firebase/config';
+import { validateUploadedFiles } from '../utils/security';
 
 const SUPPORTED_PORTALS = [
   'Meesho',
@@ -62,7 +63,7 @@ const QUARTERS_LIST = [
   { id: 'Q4', code: '03', label: 'Q4 (Jan – Mar)' },
 ];
 
-export default function Gstr1FilingStudio({ currentUser, onOpenAuth }) {
+export default function Gstr1FilingStudio({ currentUser, systemConfig, onOpenAuth }) {
   const fileInputRef = useRef(null);
 
   const [step, setStep] = useState(1);
@@ -98,10 +99,13 @@ export default function Gstr1FilingStudio({ currentUser, onOpenAuth }) {
   const [showTableValidator, setShowTableValidator] = useState(false);
   const [exportSuccessMsg, setExportSuccessMsg] = useState('');
 
+  const isFreeLaunch =
+    (systemConfig?.isFreeLaunchMode ?? DEFAULT_SYSTEM_CONFIG.isFreeLaunchMode) !== false;
   const lockStatus = currentUser ? evaluatePlanLockStatus(currentUser) : { isLocked: true };
   const isFreePlanOnly =
     currentUser && (!currentUser.planId || currentUser.planId === 'free');
-  const canExportFiles = Boolean(currentUser && !lockStatus.isLocked && !isFreePlanOnly);
+  const canExportFiles =
+    isFreeLaunch || Boolean(currentUser && !lockStatus.isLocked && !isFreePlanOnly);
 
   useEffect(() => {
     if (step !== 2) return;
@@ -138,8 +142,16 @@ export default function Gstr1FilingStudio({ currentUser, onOpenAuth }) {
   const handleFilesSelected = async (fileList) => {
     setErrorMsg('');
     setStep1Notice('');
+    const check = validateUploadedFiles(fileList, {
+      allowedExtensions: ['zip', 'csv', 'xlsx', 'xls'],
+      maxSizeMb: 25,
+    });
+    if (!check.valid) {
+      setErrorMsg(check.error);
+      return;
+    }
     try {
-      const parsed = await parseSettlementFiles(fileList, marketplace);
+      const parsed = await parseSettlementFiles(check.files, marketplace);
       setDataset(parsed);
       setStep1Notice(
         `Merged ${parsed.filesMerged.length} file(s) in browser RAM: ${parsed.rows.length} clean orders ready (${parsed.duplicatesBlocked} duplicates blocked).`
@@ -190,6 +202,7 @@ export default function Gstr1FilingStudio({ currentUser, onOpenAuth }) {
 
   const ensureAuthorizedForDownload = () => {
     setExportSuccessMsg('');
+    if (isFreeLaunch) return true;
     if (!currentUser) {
       onOpenAuth(
         'signup',
@@ -962,22 +975,31 @@ export default function Gstr1FilingStudio({ currentUser, onOpenAuth }) {
               </div>
             )}
 
-            {/* Login & Plan-Gated Triple Download Section (GSTR-1 JSON + GSTR-3B JSON + 4-Tab Excel) */}
+            {/* Login & Plan-Gated Triple Download Section (Unlocked During Free Launch Mode) */}
             <div className="p-5 rounded-2xl bg-purple-50/70 border-2 border-purple-200 space-y-3.5">
-              {!canExportFiles && (
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-purple-900">
+              {isFreeLaunch ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold text-emerald-800 bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 rounded-xl">
                   <span className="flex items-center gap-2">
-                    <Lock className="w-4 h-4 text-purple-600 shrink-0" />
-                    {!currentUser
-                      ? 'Login Gate Active: Verify your email via 6-digit OTP to unlock GSTR-1 & GSTR-3B exports.'
-                      : 'Active Paid Plan Required: Upgrade on Pricing page to download Portal JSON & CA Excel.'}
+                    <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />
+                    Launch Offer Active: GSTR-1 JSON, GSTR-3B JSON &amp; 4-Tab CA Excel Exports are 100% Free — Zero Paywall
                   </span>
-                  {currentUser && (
-                    <Link to="/pricing" className="underline text-purple-700 font-extrabold">
-                      Upgrade Plan →
-                    </Link>
-                  )}
                 </div>
+              ) : (
+                !canExportFiles && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-purple-900">
+                    <span className="flex items-center gap-2">
+                      <Lock className="w-4 h-4 text-purple-600 shrink-0" />
+                      {!currentUser
+                        ? 'Login Gate Active: Verify your email via 6-digit OTP to unlock GSTR-1 & GSTR-3B exports.'
+                        : 'Active Paid Plan Required: Upgrade on Pricing page to download Portal JSON & CA Excel.'}
+                    </span>
+                    {currentUser && (
+                      <Link to="/pricing" className="underline text-purple-700 font-extrabold">
+                        Upgrade Plan →
+                      </Link>
+                    )}
+                  </div>
+                )
               )}
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

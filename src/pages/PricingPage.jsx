@@ -46,6 +46,7 @@ export default function PricingPage({ currentUser, systemConfig, onOpenAuth, onU
 
   const navigate = useNavigate();
   const activeCfg = { ...DEFAULT_SYSTEM_CONFIG, ...(systemConfig || {}) };
+  const isFreeLaunch = activeCfg.isFreeLaunchMode !== false;
   const receiverUpi = activeCfg.upiId || '9661692365@naviaxis';
   const receiverName = activeCfg.upiPayeeName || 'SellGst-Pro';
 
@@ -284,6 +285,27 @@ export default function PricingPage({ currentUser, systemConfig, onOpenAuth, onU
               className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition"
             >
               Open Seller Dashboard →
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Launch Offer Free Access Notice (All 5 Plans Preserved Below) */}
+      {isFreeLaunch && (
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6">
+          <div className="p-4 rounded-2xl bg-emerald-50 border-2 border-emerald-200 text-emerald-950 text-xs sm:text-sm font-bold flex flex-wrap items-center justify-between gap-3">
+            <span className="flex items-center gap-2">
+              <Sparkles className="w-5 h-5 text-emerald-600 shrink-0" aria-hidden="true" />
+              <span>
+                <strong>Launch Offer Active:</strong> All 32+ Seller Tools, GSTR-1 &amp; GSTR-3B JSON downloads, and Colored Executive Excel exports are <strong>100% Free</strong> right now with zero paywalls.
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => navigate('/tools/gstr1-filing')}
+              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition shrink-0"
+            >
+              Open Free GSTR-1 &amp; 3B Studio →
             </button>
           </div>
         </div>

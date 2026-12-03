@@ -38,7 +38,8 @@ export async function saveDpdpConsent(accepted) {
 }
 
 /**
- * Detect exact acquisition channel: Facebook | WhatsApp | Instagram | Others
+ * Detect primary acquisition bucket allowed by Firestore rules:
+ * Facebook | WhatsApp | Instagram | Others
  */
 export function detectTrafficSource() {
   if (typeof window === 'undefined') return 'Others';
@@ -85,6 +86,39 @@ export function detectTrafficSource() {
 
   // 4. Direct / Search / Others
   return 'Others';
+}
+
+/**
+ * Detect granular channel label for Admin Analytics:
+ * Instagram | WhatsApp | Facebook | Google Search | Direct | Other Referral
+ */
+export function detectChannelDetail() {
+  if (typeof window === 'undefined') return 'Direct';
+
+  const bucket = detectTrafficSource();
+  if (bucket !== 'Others') return bucket;
+
+  const params = new URLSearchParams(window.location.search);
+  const utmSource = (params.get('utm_source') || params.get('source') || '').toLowerCase();
+  const referrer = (document.referrer || '').toLowerCase();
+
+  if (
+    utmSource.includes('google') ||
+    utmSource.includes('bing') ||
+    utmSource.includes('search') ||
+    referrer.includes('google.') ||
+    referrer.includes('bing.com') ||
+    referrer.includes('duckduckgo.com') ||
+    referrer.includes('yahoo.com')
+  ) {
+    return 'Google Search';
+  }
+
+  if (referrer && !referrer.includes('sellgst-pro.pages.dev') && !referrer.includes(window.location.hostname)) {
+    return 'Other Referral';
+  }
+
+  return 'Direct';
 }
 
 /**
@@ -144,7 +178,6 @@ export function detectBotAndVpn() {
   const hasIndianLocale = langList.includes('-in') || langList.includes('hi');
 
   let isVpn = false;
-  // Flag VPN if non-IST timezone is paired with Indian locale, or timezone outside India
   if (!isBot && (!isIndianTimezone || (hasIndianLocale && tzOffsetMinutes !== -330))) {
     isVpn = true;
     riskReasons.push(`Non-IST Timezone / Proxy Routing (${timezone})`);
@@ -171,16 +204,17 @@ export async function trackVisitorWithConsent(force = false) {
     return { tracked: false, reason: 'DPDP_CONSENT_REQUIRED' };
   }
 
-  // Prevent duplicate logging on page reload within the same browser tab session
   if (!force && sessionStorage.getItem(DPDP_SESSION_LOGGED_KEY) === '1') {
     return { tracked: false, reason: 'ALREADY_LOGGED_IN_SESSION' };
   }
 
   const source = detectTrafficSource();
+  const channelDetail = detectChannelDetail();
   const { isBot, isVpn, riskReasons, timezone, deviceType } = detectBotAndVpn();
 
   const payload = {
     source, // 'Facebook' | 'WhatsApp' | 'Instagram' | 'Others'
+    channelDetail, // 'Instagram' | 'WhatsApp' | 'Facebook' | 'Google Search' | 'Direct' | 'Other Referral'
     isBot,
     isVpn,
     trafficCategory: isBot ? 'Bot' : isVpn ? 'VPN' : 'Verified Human',
