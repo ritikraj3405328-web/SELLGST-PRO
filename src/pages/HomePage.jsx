@@ -209,10 +209,18 @@ export default function HomePage({ onOpenAuth, systemConfig }) {
 
               <button
                 type="button"
-                onClick={() => navigate(currentSlide.secondaryRoute)}
+                onClick={() =>
+                  navigate(
+                    isFreeLaunch && currentSlide.secondaryRoute === '/pricing'
+                      ? '/sample-report'
+                      : currentSlide.secondaryRoute
+                  )
+                }
                 className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-white hover:bg-purple-50 text-slate-800 border border-slate-200 hover:border-purple-300 text-sm font-extrabold shadow-sm transition"
               >
-                {currentSlide.secondaryCta}
+                {isFreeLaunch && currentSlide.secondaryRoute === '/pricing'
+                  ? 'Open Sample Report'
+                  : currentSlide.secondaryCta}
               </button>
             </div>
           </div>
@@ -223,6 +231,7 @@ export default function HomePage({ onOpenAuth, systemConfig }) {
               src={currentHeroImg}
               alt="SellGst-Pro Seller Assistant Anika helping Indian eCommerce sellers"
               loading="eager"
+              fetchPriority="high"
               decoding="async"
               className="relative z-10 w-full h-auto mx-auto drop-shadow-[0_18px_28px_rgba(109,40,217,0.22)] transition-all duration-300"
             />
@@ -393,7 +402,8 @@ export default function HomePage({ onOpenAuth, systemConfig }) {
               <img
                 src="./images/dashboard.webp"
                 alt="SellGst-Pro Multi-Marketplace Profit Dashboard Preview"
-                loading="eager"
+                loading="lazy"
+                decoding="async"
                 className="w-9 h-9 rounded-xl object-contain bg-purple-50 p-1"
               />
               <div>
@@ -602,7 +612,8 @@ export default function HomePage({ onOpenAuth, systemConfig }) {
                 <img
                   src="./images/anika.webp"
                   alt="Anika SellGst-Pro GST and Profit Assistant"
-                  loading="eager"
+                  loading="lazy"
+                  decoding="async"
                   className="w-11 h-11 rounded-2xl object-cover border border-purple-200 shadow-xs"
                 />
                 <h2 className="font-display text-2xl sm:text-4xl font-extrabold text-slate-900">
@@ -618,7 +629,8 @@ export default function HomePage({ onOpenAuth, systemConfig }) {
                   <img
                     src="./images/overcharges.webp"
                     alt=""
-                    loading="eager"
+                    loading="lazy"
+                    decoding="async"
                     className="w-9 h-9 rounded-xl object-contain bg-white p-1 border border-purple-100 shrink-0 mt-0.5"
                   />
                   <div>
@@ -635,7 +647,8 @@ export default function HomePage({ onOpenAuth, systemConfig }) {
                   <img
                     src="./images/profit.webp"
                     alt=""
-                    loading="eager"
+                    loading="lazy"
+                    decoding="async"
                     className="w-9 h-9 rounded-xl object-contain bg-white p-1 border border-purple-100 shrink-0 mt-0.5"
                   />
                   <div>
@@ -652,7 +665,8 @@ export default function HomePage({ onOpenAuth, systemConfig }) {
                   <img
                     src="./images/india.webp"
                     alt=""
-                    loading="eager"
+                    loading="lazy"
+                    decoding="async"
                     className="w-9 h-9 rounded-xl object-contain bg-white p-1 border border-purple-100 shrink-0 mt-0.5"
                   />
                   <div>
@@ -674,7 +688,8 @@ export default function HomePage({ onOpenAuth, systemConfig }) {
                     <img
                       src="./images/anika-trust.webp"
                       alt="Trusted 8-Marketplace Cashflow Growth Analytics"
-                      loading="eager"
+                      loading="lazy"
+                      decoding="async"
                       className="w-12 h-12 rounded-2xl object-contain bg-purple-50 p-1"
                     />
                     <div>
@@ -812,8 +827,10 @@ export default function HomePage({ onOpenAuth, systemConfig }) {
             },
             {
               icon: Lock,
-              title: 'Auto Plan Lock (Zero Auto-Debit)',
-              desc: '30-day & 365-day plans lock cleanly on expiry with zero hidden charges.',
+              title: isFreeLaunch ? '100% Free Seller Access' : 'Auto Plan Lock (Zero Auto-Debit)',
+              desc: isFreeLaunch
+                ? 'All 32+ tools, reconciliation & GSTR-1/3B JSON exports completely free.'
+                : '30-day & 365-day plans lock cleanly on expiry with zero hidden charges.',
             },
             {
               icon: Zap,
@@ -828,7 +845,8 @@ export default function HomePage({ onOpenAuth, systemConfig }) {
                   <img
                     src={feat.img}
                     alt=""
-                    loading="eager"
+                    loading="lazy"
+                    decoding="async"
                     className="w-9 h-9 rounded-xl object-contain bg-purple-50 p-1 mb-3"
                   />
                 ) : (
@@ -870,7 +888,8 @@ export default function HomePage({ onOpenAuth, systemConfig }) {
                     <img
                       src={group.headerImg}
                       alt=""
-                      loading="eager"
+                      loading="lazy"
+                      decoding="async"
                       className="w-11 h-11 rounded-xl object-contain bg-purple-50 p-1.5 border border-purple-100 shrink-0"
                     />
                     <div>
@@ -891,7 +910,8 @@ export default function HomePage({ onOpenAuth, systemConfig }) {
                           <img
                             src={tool.img}
                             alt=""
-                            loading="eager"
+                            loading="lazy"
+                            decoding="async"
                             className="w-6 h-6 rounded-lg object-contain shrink-0 bg-slate-50 p-0.5 border border-slate-100"
                           />
                           <span className="line-clamp-1">{tool.name}</span>
@@ -915,16 +935,11 @@ export default function HomePage({ onOpenAuth, systemConfig }) {
         </div>
       </section>
 
-      {/* 9. ALL 5 TRANSPARENT PRICING PLANS (INCL. ₹8,000 ANNUAL) */}
+      {/* 9. ALL 5 TRANSPARENT PRICING PLANS (Only visible when Paid Mode is enabled in Admin Panel) */}
+      {!isFreeLaunch && (
       <section className="py-16 bg-white border-b border-slate-200/80">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-2xl mx-auto mb-10">
-            {isFreeLaunch && (
-              <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-emerald-100 border border-emerald-200 text-emerald-800 text-[11px] font-extrabold uppercase tracking-wider mb-3">
-                <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                Launch Offer: All Tools &amp; Exports 100% Free Right Now
-              </div>
-            )}
             <h2 className="font-display text-2xl sm:text-4xl font-extrabold text-slate-900">
               Simple, <span className="text-purple-600">honest pricing</span>
             </h2>
@@ -1017,6 +1032,7 @@ export default function HomePage({ onOpenAuth, systemConfig }) {
           </div>
         </div>
       </section>
+      )}
 
       {/* 10. FAQ ACCORDION & BOTTOM PURPLE CTA BANNER */}
       <section className="py-16 max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -1061,7 +1077,7 @@ export default function HomePage({ onOpenAuth, systemConfig }) {
             Ready to know your true profit?
           </h2>
           <p className="text-sm text-purple-100 max-w-xl mx-auto mt-2.5">
-            Start with our free 30-day seller workspace, run your first GSTR-1 &amp; GSTR-3B compliance scan, and download colored Executive Excel reports in seconds.
+            Start with our {isFreeLaunch ? 'free seller workspace' : 'free 30-day seller workspace'}, run your first GSTR-1 &amp; GSTR-3B compliance scan, and download colored Executive Excel reports in seconds.
           </p>
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
             <button

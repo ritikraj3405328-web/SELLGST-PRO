@@ -65,9 +65,11 @@ async function writeUserCredentialRecord(email, record) {
   }
 }
 
-export default function AuthPage({ defaultMode = 'login', currentUser, onAuthSuccess }) {
+export default function AuthPage({ defaultMode = 'login', currentUser, onAuthSuccess, systemConfig }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const isFreeLaunch =
+    (systemConfig?.isFreeLaunchMode ?? DEFAULT_SYSTEM_CONFIG.isFreeLaunchMode) !== false;
 
   const initialMode = searchParams.get('mode') || defaultMode;
   const [mode, setMode] = useState(
@@ -352,7 +354,7 @@ export default function AuthPage({ defaultMode = 'login', currentUser, onAuthSuc
             name: pendingPayload.name,
             email: pendingPayload.email,
             phone: pendingPayload.phone,
-            planName: 'Starter Free (30-Day Cycle)',
+            planName: isFreeLaunch ? 'Free Seller Access' : 'Starter Free (30-Day Cycle)',
             expiryDateStr,
           }),
           meta: { userId, source },
@@ -433,7 +435,9 @@ export default function AuthPage({ defaultMode = 'login', currentUser, onAuthSuc
                 : mode === 'login'
                 ? 'Sign in to your SellGst-Pro seller workspace'
                 : mode === 'signup'
-                ? 'Start your free 30-day seller reconciliation workspace'
+                ? isFreeLaunch
+                  ? 'Start your free seller reconciliation workspace'
+                  : 'Start your free 30-day seller reconciliation workspace'
                 : 'We never store your old password — verify OTP to set a new one'}
             </p>
           </div>

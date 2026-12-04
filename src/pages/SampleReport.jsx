@@ -25,7 +25,9 @@ export default function SampleReport({ currentUser, systemConfig, onOpenAuth }) 
   const k = data.kpis;
   const isFreeLaunch =
     (systemConfig?.isFreeLaunchMode ?? DEFAULT_SYSTEM_CONFIG.isFreeLaunchMode) !== false;
-  const lockStatus = currentUser ? evaluatePlanLockStatus(currentUser) : { isLocked: true };
+  const lockStatus = currentUser
+    ? evaluatePlanLockStatus(currentUser, { requirePaidPlan: !isFreeLaunch })
+    : { isLocked: true };
   const isFreePlanOnly = currentUser && (!currentUser.planId || currentUser.planId === 'free');
   const canDownloadExcel =
     isFreeLaunch || Boolean(currentUser && !lockStatus.isLocked && !isFreePlanOnly);
@@ -109,7 +111,7 @@ export default function SampleReport({ currentUser, systemConfig, onOpenAuth }) 
       {exportNotice && (
         <div className="mt-4 p-3.5 rounded-xl bg-purple-50 border border-purple-200 text-xs font-semibold text-purple-900 flex flex-wrap items-center justify-between gap-3">
           <span>{exportNotice}</span>
-          {!canDownloadExcel && (
+          {!canDownloadExcel && !isFreeLaunch && (
             <Link to="/pricing" className="underline font-extrabold text-purple-700 shrink-0">
               View Plans &amp; Unlock →
             </Link>

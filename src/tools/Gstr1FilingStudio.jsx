@@ -101,7 +101,9 @@ export default function Gstr1FilingStudio({ currentUser, systemConfig, onOpenAut
 
   const isFreeLaunch =
     (systemConfig?.isFreeLaunchMode ?? DEFAULT_SYSTEM_CONFIG.isFreeLaunchMode) !== false;
-  const lockStatus = currentUser ? evaluatePlanLockStatus(currentUser) : { isLocked: true };
+  const lockStatus = currentUser
+    ? evaluatePlanLockStatus(currentUser, { requirePaidPlan: !isFreeLaunch })
+    : { isLocked: true };
   const isFreePlanOnly =
     currentUser && (!currentUser.planId || currentUser.planId === 'free');
   const canExportFiles =
@@ -317,9 +319,11 @@ export default function Gstr1FilingStudio({ currentUser, systemConfig, onOpenAut
             <AlertTriangle className="w-4 h-4 shrink-0" />
             {errorMsg}
           </span>
-          <Link to="/pricing" className="underline font-extrabold text-red-800 shrink-0">
-            View Plans &amp; Unlock →
-          </Link>
+          {!isFreeLaunch && (
+            <Link to="/pricing" className="underline font-extrabold text-red-800 shrink-0">
+              View Plans &amp; Unlock →
+            </Link>
+          )}
         </div>
       )}
 
@@ -981,7 +985,7 @@ export default function Gstr1FilingStudio({ currentUser, systemConfig, onOpenAut
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold text-emerald-800 bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 rounded-xl">
                   <span className="flex items-center gap-2">
                     <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />
-                    Launch Offer Active: GSTR-1 JSON, GSTR-3B JSON &amp; 4-Tab CA Excel Exports are 100% Free — Zero Paywall
+                    100% Free Access Active: GSTR-1 JSON, GSTR-3B JSON &amp; 4-Tab CA Excel Exports are Free
                   </span>
                 </div>
               ) : (

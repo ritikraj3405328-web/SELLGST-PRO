@@ -1,6 +1,6 @@
 import bcrypt from 'bcryptjs';
 import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
-import { db, isFirebaseConfigured, signInFirebaseAdminWithDetails } from '../firebase/config';
+import { auth, db, isFirebaseConfigured, signInFirebaseAdminWithDetails } from '../firebase/config';
 
 const RATE_LIMIT_STORAGE_KEY = 'sellgst_pro_rate_limits_v3';
 const ADMIN_TOKEN_STORAGE_KEY = 'sellgst_pro_admin_token_v3';
@@ -263,75 +263,122 @@ export async function hasAdminVaultConfigured() {
   return Boolean(vault?.passwordHash && vault.passwordHash.startsWith('$2'));
 }
 
+export async function syncLocalVaultToCloudIfAuthenticated() {
+  if (!isFirebaseConfigured || !db || !auth?.currentUser) return false;
+  try {
+    const localVault = JSON.parse(localStorage.getItem(LOCAL_ADMIN_VAULT_KEY) || 'null');
+    if (!localVault?.passwordHash || !String(localVault.passwordHash).startsWith('$2')) return false;
+    const snap = await getDoc(doc(db, 'admin_vault', 'master_credentials')).catch(() => null);
+    const cloudUpdated = Number(snap?.data()?.updatedAtMs || 0);
+    if (!snap?.exists() || Number(localVault.updatedAtMs || 0) > cloudUpdated) {
+      await setDoc(
+        doc(db, 'admin_vault', 'master_credentials'),
+        {
+          username: String(localVault.username || import.meta.env.VITE_ADMIN_USERNAME || 'admin').trim(),
+          passwordHash: localVault.passwordHash,
+          updatedAtMs: Number(localVault.updatedAtMs) || Date.now(),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+      return true;
+    }
+  } catch {
+    // Ignore sync errors
+  }
+  return false;
+}
+
 /**
- * Save / Update Salted Bcrypt Admin Password Hash in Firestore Vault
+ * Save / Update Salted Bcrypt Admin Password Hash in Firestore Vault (safely handles unauthenticated Gate resets)
  */
-export async function updateMasterAdminPassword(newPlainPassword, username = 'admin') {
+export async function updateMasterAdminPassword(newPlainPassword, username = '') {
+  const cleanUser = String(
+    username || import.meta.env.VITE_ADMIN_USERNAME || 'admin'
+  ).trim();
   const saltedHash = await hashPassword(newPlainPassword);
   const record = {
-    username: String(username || 'admin').trim(),
+    username: cleanUser,
     passwordHash: saltedHash,
     updatedAtMs: Date.now(),
+    syncedToCloud: false,
   };
 
   localStorage.setItem(LOCAL_ADMIN_VAULT_KEY, JSON.stringify(record));
 
   if (isFirebaseConfigured && db) {
-    await setDoc(
-      doc(db, 'admin_vault', 'master_credentials'),
-      {
-        ...record,
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true }
-    );
+    try {
+      const ref = doc(db, 'admin_vault', 'master_credentials');
+      const existingSnap = await getDoc(ref).catch(() => null);
+      const existsInCloud = Boolean(existingSnap?.exists());
+      const isSignedInAdmin = Boolean(auth?.currentUser);
+
+      // Only write to Firestore when creating first time OR authenticated as Master Admin
+      if (!existsInCloud || isSignedInAdmin) {
+        await setDoc(
+          ref,
+          {
+            username: cleanUser,
+            passwordHash: saltedHash,
+            updatedAtMs: record.updatedAtMs,
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+        record.syncedToCloud = true;
+        localStorage.setItem(LOCAL_ADMIN_VAULT_KEY, JSON.stringify(record));
+      }
+    } catch {
+      // Unauthenticated browser reset saved locally; cloud hash syncs cleanly after Cloud Sync
+    }
   }
   return record;
 }
 
 /**
  * Verify Admin Username & Password (Zero hardcoded passwords in client bundle)
- * Checks Firestore Salted Bcrypt Vault or Cloudflare Env Hash (VITE_ADMIN_PASSWORD_HASH).
+ * Checks Cloudflare Env Hash (VITE_ADMIN_PASSWORD_HASH), Firestore Salted Bcrypt Vault, and Firebase Auth.
  */
 export async function verifyAdminCredentials({ username, password }) {
   const cleanUser = String(username || '').trim().toLowerCase();
   const cleanPass = String(password || '');
   if (!cleanUser || !cleanPass) return false;
 
-  const expectedUser = (import.meta.env.VITE_ADMIN_USERNAME || 'admin').trim().toLowerCase();
+  const envUser = (import.meta.env.VITE_ADMIN_USERNAME || '').trim().toLowerCase();
   const masterEmail = (import.meta.env.VITE_ADMIN_ALERT_EMAIL || 'ritikraj3405328@gmail.com')
     .trim()
     .toLowerCase();
 
   const vault = await readMasterAdminVault();
-  const vaultUser = (vault?.username || expectedUser).trim().toLowerCase();
+  const vaultUser = (vault?.username || '').trim().toLowerCase();
 
-  const userMatches =
-    cleanUser === expectedUser || cleanUser === vaultUser || cleanUser === masterEmail;
-
-  if (!userMatches) return false;
-
-  // 1. Check Firestore Admin Vault Salted Bcrypt Hash
-  if (vault?.passwordHash && vault.passwordHash.startsWith('$2')) {
-    const okVault = await verifyPassword(cleanPass, vault.passwordHash);
-    if (okVault) return true;
+  const allowedUsernames = new Set([masterEmail]);
+  if (envUser) {
+    allowedUsernames.add(envUser);
+  } else {
+    allowedUsernames.add(vaultUser || 'admin');
   }
 
-  // 2. Check Cloudflare/Vite Env Hash (VITE_ADMIN_PASSWORD_HASH)
+  if (!allowedUsernames.has(cleanUser)) return false;
+
+  // 1. Check Cloudflare/Vite Env Salted Bcrypt Hash (VITE_ADMIN_PASSWORD_HASH)
   const envHash = (import.meta.env.VITE_ADMIN_PASSWORD_HASH || '').trim();
   if (envHash && envHash.startsWith('$2')) {
     const okEnv = await verifyPassword(cleanPass, envHash);
-    if (okEnv) {
-      await updateMasterAdminPassword(cleanPass, expectedUser).catch(() => {});
-      return true;
-    }
+    if (okEnv) return true;
+  }
+
+  // 2. Check Firestore Admin Vault Salted Bcrypt Hash
+  if (vault?.passwordHash && vault.passwordHash.startsWith('$2')) {
+    const okVault = await verifyPassword(cleanPass, vault.passwordHash);
+    if (okVault) return true;
   }
 
   // 3. Verify directly against Google Firebase Authentication for Master Admin email
   if (isFirebaseConfigured) {
     const fbRes = await signInFirebaseAdminWithDetails(masterEmail, cleanPass);
     if (fbRes.ok) {
-      await updateMasterAdminPassword(cleanPass, expectedUser).catch(() => {});
+      await updateMasterAdminPassword(cleanPass, envUser || 'admin').catch(() => {});
       return true;
     }
   }

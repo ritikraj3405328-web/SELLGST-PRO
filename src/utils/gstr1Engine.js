@@ -1,6 +1,3 @@
-import * as XLSX from 'xlsx';
-import JSZip from 'jszip';
-import ExcelJS from 'exceljs';
 import { INDIAN_STATE_CODES } from '../data/hsnGstData';
 
 const STATE_NAME_TO_CODE = Object.entries(INDIAN_STATE_CODES).reduce((acc, [code, name]) => {
@@ -73,12 +70,14 @@ export async function parseSettlementFiles(fileList, marketplace = 'Meesho') {
     throw new Error('Please upload at least one .CSV, .XLSX, or .ZIP report.');
   }
 
+  const XLSX = await import('xlsx');
   const workbooks = [];
   const mergedFileNames = [];
 
   for (const file of files) {
     const lower = file.name.toLowerCase();
     if (lower.endsWith('.zip')) {
+      const { default: JSZip } = await import('jszip');
       const zip = await JSZip.loadAsync(await file.arrayBuffer());
       const innerFiles = Object.values(zip.files).filter(
         (f) =>
@@ -599,6 +598,7 @@ export function buildGstr3bPortalJson(summary, config) {
  * 5. Export 4-Tab Colorful CA Working Excel (.XLSX) covering GSTR-1 + GSTR-3B
  */
 export async function exportGstr1CaWorkingExcel(summary, config) {
+  const { default: ExcelJS } = await import('exceljs');
   const wb = new ExcelJS.Workbook();
   wb.creator = 'SellGst-Pro';
 

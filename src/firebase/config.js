@@ -4,6 +4,7 @@ import {
   getFirestore,
   doc,
   getDoc,
+  getDocFromServer,
   setDoc,
   addDoc,
   deleteDoc,
@@ -173,29 +174,82 @@ export const DEFAULT_PRICING_PLANS = [
   },
 ];
 
-export function evaluatePlanLockStatus(sellerProfile) {
-  if (!sellerProfile) {
-    return { isLocked: true, daysLeft: 0, expiredAtMs: 0 };
+let serverClockOffsetMs = 0;
+
+/**
+ * Sync in-memory offset against HTTP Date header so local device clock rollback cannot defeat expiry locks
+ */
+export async function syncTrustedServerClock() {
+  try {
+    if (typeof window === 'undefined' || typeof fetch !== 'function') return;
+    const res = await fetch(`${window.location.origin}/robots.txt?t=${Date.now()}`, {
+      method: 'HEAD',
+      cache: 'no-store',
+    });
+    const dateHdr = res.headers?.get('date');
+    if (dateHdr) {
+      const serverMs = Date.parse(dateHdr);
+      if (!Number.isNaN(serverMs) && serverMs > 1700000000000) {
+        serverClockOffsetMs = serverMs - Date.now();
+      }
+    }
+  } catch {
+    // Ignore offline errors; fallback to Date.now()
   }
+}
 
-  const now = Date.now();
-  const expiryMs = Number(sellerProfile.planExpiryMs) || 0;
-  const manuallyLocked = Boolean(sellerProfile.planLocked);
+export function getTrustedNowMs() {
+  const localNow = Date.now();
+  // Use whichever is strictly >= server baseline when offset indicates local clock was rolled back
+  return serverClockOffsetMs > 60000 ? localNow + serverClockOffsetMs : localNow;
+}
 
-  if (manuallyLocked || (expiryMs > 0 && now >= expiryMs)) {
+export function evaluatePlanLockStatus(sellerProfile, options = {}) {
+  const { requirePaidPlan = false } = options;
+  if (!sellerProfile) {
     return {
       isLocked: true,
+      isExpired: true,
+      isPaidTier: false,
       daysLeft: 0,
-      expiredAtMs: expiryMs,
+      expiredAtMs: 0,
+      durationDays: 30,
     };
   }
 
-  const remainingMs = Math.max(0, expiryMs - now);
+  const now = getTrustedNowMs();
+  const durationDays = Number(sellerProfile.durationDays) === 365 ? 365 : 30;
+  const startMs = Number(sellerProfile.planStartMs) || 0;
+  const rawExpiryMs = Number(sellerProfile.planExpiryMs) || 0;
+  const maxAllowedExpiryMs = startMs > 0 ? startMs + durationDays * 24 * 60 * 60 * 1000 : rawExpiryMs;
+  const effectiveExpiryMs =
+    startMs > 0 && rawExpiryMs > maxAllowedExpiryMs + 60000 ? maxAllowedExpiryMs : rawExpiryMs;
+
+  const isPaidTier = Boolean(sellerProfile.planId && sellerProfile.planId !== 'free');
+  const manuallyLocked = Boolean(sellerProfile.planLocked);
+  const isExpired = effectiveExpiryMs <= 0 || now >= effectiveExpiryMs;
+  const isLocked = manuallyLocked || isExpired || (requirePaidPlan && !isPaidTier);
+
+  if (isLocked) {
+    return {
+      isLocked: true,
+      isExpired,
+      isPaidTier,
+      daysLeft: 0,
+      expiredAtMs: effectiveExpiryMs,
+      durationDays,
+    };
+  }
+
+  const remainingMs = Math.max(0, effectiveExpiryMs - now);
   const daysLeft = Math.max(1, Math.ceil(remainingMs / (24 * 60 * 60 * 1000)));
   return {
     isLocked: false,
+    isExpired: false,
+    isPaidTier,
     daysLeft,
-    expiredAtMs: expiryMs,
+    expiredAtMs: effectiveExpiryMs,
+    durationDays,
   };
 }
 
@@ -260,7 +314,9 @@ export async function upsertSellerProfile(userId, patchData) {
       await setDoc(
         doc(db, 'sellers', cleanId),
         {
-          ...merged,
+          ...patchData,
+          userId: cleanId,
+          updatedAtMs: merged.updatedAtMs,
           updatedAt: serverTimestamp(),
         },
         { merge: true }
@@ -273,7 +329,7 @@ export async function upsertSellerProfile(userId, patchData) {
   return merged;
 }
 
-export async function getSellerProfile(userId) {
+export async function getSellerProfile(userId, { forceServer = false } = {}) {
   const cleanId = String(userId || '').trim();
   if (!cleanId) return null;
 
@@ -281,7 +337,10 @@ export async function getSellerProfile(userId) {
 
   if (isFirebaseConfigured && db) {
     try {
-      const snap = await getDoc(doc(db, 'sellers', cleanId));
+      const ref = doc(db, 'sellers', cleanId);
+      const snap = forceServer
+        ? await getDocFromServer(ref).catch(() => getDoc(ref))
+        : await getDoc(ref);
       if (snap.exists()) {
         const data = snap.data();
         localMap[cleanId] = data;
@@ -289,11 +348,15 @@ export async function getSellerProfile(userId) {
         return data;
       }
     } catch {
-      // Fallback
+      // Fallback only if offline
     }
   }
 
   return localMap[cleanId] || null;
+}
+
+export async function getAuthoritativeSellerProfile(userId) {
+  return getSellerProfile(userId, { forceServer: true });
 }
 
 /**
@@ -488,6 +551,7 @@ export async function processPaymentApproval(paymentReq, approve = true) {
           userId: paymentReq.userId,
           planId: paymentReq.planId,
           planName: paymentReq.planName,
+          durationDays: days,
           planStartMs: now,
           planExpiryMs: expiryMs,
           planLocked: false,
@@ -526,6 +590,7 @@ export async function processPaymentApproval(paymentReq, approve = true) {
     await upsertSellerProfile(paymentReq.userId, {
       planId: paymentReq.planId,
       planName: paymentReq.planName,
+      durationDays: days,
       planStartMs: now,
       planExpiryMs: expiryMs,
       planLocked: false,

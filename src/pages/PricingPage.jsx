@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import QRCode from 'qrcode';
 import {
   CheckCircle2,
   Lock,
@@ -69,11 +68,14 @@ export default function PricingPage({ currentUser, systemConfig, onOpenAuth, onU
     )}&am=${amount}&cu=INR&tn=${encodeURIComponent(selectedPaidPlan.name)}`;
 
     let active = true;
-    QRCode.toDataURL(upiUri, {
-      width: 240,
-      margin: 1,
-      color: { dark: '#0f172a', light: '#ffffff' },
-    })
+    import('qrcode')
+      .then(({ default: QRCode }) =>
+        QRCode.toDataURL(upiUri, {
+          width: 240,
+          margin: 1,
+          color: { dark: '#0f172a', light: '#ffffff' },
+        })
+      )
       .then((url) => {
         if (active) setUpiQrDataUrl(url);
       })
@@ -84,8 +86,10 @@ export default function PricingPage({ currentUser, systemConfig, onOpenAuth, onU
     };
   }, [selectedPaidPlan, receiverUpi, receiverName]);
 
-  const lockInfo = currentUser ? evaluatePlanLockStatus(currentUser) : null;
-  const hasPendingPayment = Boolean(currentUser?.paymentPending && currentUser?.pendingUtr);
+  const lockInfo = currentUser
+    ? evaluatePlanLockStatus(currentUser, { requirePaidPlan: !isFreeLaunch })
+    : null;
+  const hasPendingPayment = !isFreeLaunch && Boolean(currentUser?.paymentPending && currentUser?.pendingUtr);
 
   const handleCopyUpi = () => {
     navigator.clipboard?.writeText(receiverUpi).catch(() => {});
@@ -201,6 +205,42 @@ export default function PricingPage({ currentUser, systemConfig, onOpenAuth, onU
     }
   };
 
+  if (isFreeLaunch) {
+    return (
+      <div className="bg-white w-full">
+        <section className="hero-purple-glow border-b border-purple-100 py-14 sm:py-20">
+          <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-5">
+            <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-extrabold uppercase tracking-wider">
+              <Sparkles className="w-3.5 h-3.5" /> 100% Free Access Active — Zero Fees
+            </div>
+            <h1 className="font-display text-3xl sm:text-5xl font-extrabold text-slate-900 leading-tight">
+              Every seller tool is <span className="text-purple-600">100% free right now</span>
+            </h1>
+            <p className="text-sm sm:text-base text-slate-600 max-w-2xl mx-auto leading-relaxed">
+              No payment, credit card, or UPI UTR is required. Use all 32+ browser-RAM label, PDF, barcode tools, marketplace reconciliation, GSTR-1 &amp; GSTR-3B JSON, and Executive Excel exports completely free.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => navigate('/tools/gstr1-filing')}
+                className="px-6 py-3.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-sm font-extrabold shadow-lg shadow-purple-200 inline-flex items-center gap-2 transition"
+              >
+                Open GSTR-1 &amp; 3B Studio <ArrowRight className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/sample-report')}
+                className="px-6 py-3.5 rounded-xl bg-white border border-slate-200 hover:border-purple-300 text-slate-800 text-sm font-extrabold shadow-sm transition"
+              >
+                Explore Sample Report &amp; Excel
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
   return (
     <div className="bg-white w-full">
       <section className="hero-purple-glow border-b border-purple-100 py-12 sm:py-16">
@@ -213,7 +253,7 @@ export default function PricingPage({ currentUser, systemConfig, onOpenAuth, onU
             Simple, honest <span className="text-purple-600">seller pricing</span>
           </h1>
           <p className="text-sm sm:text-base text-slate-600 max-w-2xl mx-auto mt-3 leading-relaxed">
-            Choose a 30-day cycle or save big with our <strong>₹8,000 Full-Year (365 Days)</strong> Enterprise plan. All 32+ browser RAM label &amp; PDF tools stay free forever.
+            Choose a 30-day cycle or save big with our <strong>₹8,000 Full-Year (365 Days)</strong> Enterprise plan. All plans auto-lock strictly upon expiry via Firebase.
           </p>
 
           {currentUser && (
@@ -227,7 +267,7 @@ export default function PricingPage({ currentUser, systemConfig, onOpenAuth, onU
                 </span>
               ) : lockInfo?.isLocked ? (
                 <span className="text-red-600 font-extrabold inline-flex items-center gap-1">
-                  <Lock className="w-3.5 h-3.5" /> Locked (Renew below)
+                  <Lock className="w-3.5 h-3.5" /> Locked (Activate a paid plan below)
                 </span>
               ) : (
                 <span className="text-emerald-700 font-bold inline-flex items-center gap-1">
@@ -285,27 +325,6 @@ export default function PricingPage({ currentUser, systemConfig, onOpenAuth, onU
               className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition"
             >
               Open Seller Dashboard →
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Launch Offer Free Access Notice (All 5 Plans Preserved Below) */}
-      {isFreeLaunch && (
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6">
-          <div className="p-4 rounded-2xl bg-emerald-50 border-2 border-emerald-200 text-emerald-950 text-xs sm:text-sm font-bold flex flex-wrap items-center justify-between gap-3">
-            <span className="flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-emerald-600 shrink-0" aria-hidden="true" />
-              <span>
-                <strong>Launch Offer Active:</strong> All 32+ Seller Tools, GSTR-1 &amp; GSTR-3B JSON downloads, and Colored Executive Excel exports are <strong>100% Free</strong> right now with zero paywalls.
-              </span>
-            </span>
-            <button
-              type="button"
-              onClick={() => navigate('/tools/gstr1-filing')}
-              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition shrink-0"
-            >
-              Open Free GSTR-1 &amp; 3B Studio →
             </button>
           </div>
         </div>

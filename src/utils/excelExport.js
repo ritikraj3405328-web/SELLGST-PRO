@@ -1,5 +1,3 @@
-import ExcelJS from 'exceljs';
-
 const COLORS = {
   purpleDark: 'FF4C1D95',
   purpleMain: 'FF7C3AED',
@@ -31,6 +29,7 @@ function styleThinBorder(cell, color = COLORS.borderGray) {
  * Export 2-Tab Colorful Executive Workbook (Tab 1: Overview, Tab 2: Action Plan)
  */
 export async function exportExecutiveExcelReport(analyticsData, brandName = 'SellGst-Pro') {
+  const { default: ExcelJS } = await import('exceljs');
   const wb = new ExcelJS.Workbook();
   wb.creator = brandName;
   wb.created = new Date();

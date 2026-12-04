@@ -6,6 +6,7 @@ import { DEFAULT_SYSTEM_CONFIG } from '../firebase/config';
 
 export default function Footer({ systemConfig }) {
   const activeCfg = { ...DEFAULT_SYSTEM_CONFIG, ...(systemConfig || {}) };
+  const isFreeLaunch = activeCfg.isFreeLaunchMode !== false;
   const whatsappNumber = String(activeCfg.supportWhatsapp || '919661692365').replace(/\D/g, '');
   const supportEmail = activeCfg.supportEmail || 'ritikraj3405328@gmail.com';
   const whatsappHref = `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(
@@ -137,11 +138,13 @@ export default function Footer({ systemConfig }) {
                     Live Sample Report <ArrowUpRight className="w-3 h-3" />
                   </Link>
                 </li>
-                <li>
-                  <Link to="/pricing" className="hover:text-purple-700 transition">
-                    30-Day &amp; 365-Day Pricing
-                  </Link>
-                </li>
+                {!isFreeLaunch && (
+                  <li>
+                    <Link to="/pricing" className="hover:text-purple-700 transition">
+                      30-Day &amp; 365-Day Pricing
+                    </Link>
+                  </li>
+                )}
                 <li>
                   <Link to="/dashboard" className="hover:text-purple-700 transition">
                     Seller Reconciliation Dashboard
@@ -156,10 +159,12 @@ export default function Footer({ systemConfig }) {
                     <span>{supportEmail}</span>
                   </a>
                 </li>
-                <li className="text-slate-500">
-                  Billing Policy:{' '}
-                  <span className="font-semibold text-slate-700">Auto-Lock at Expiry</span>
-                </li>
+                {!isFreeLaunch && (
+                  <li className="text-slate-500">
+                    Billing Policy:{' '}
+                    <span className="font-semibold text-slate-700">Auto-Lock at Expiry</span>
+                  </li>
+                )}
               </ul>
             </div>
           </div>

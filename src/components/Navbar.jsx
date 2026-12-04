@@ -184,9 +184,11 @@ export default function Navbar({ currentUser, systemConfig, onOpenAuth, onLogout
   });
 
   const navigate = useNavigate();
-  const lockStatus = currentUser ? evaluatePlanLockStatus(currentUser) : null;
   const activeCfg = { ...DEFAULT_SYSTEM_CONFIG, ...(systemConfig || {}) };
   const isFreeLaunch = activeCfg.isFreeLaunchMode !== false;
+  const lockStatus = currentUser
+    ? evaluatePlanLockStatus(currentUser, { requirePaidPlan: !isFreeLaunch })
+    : null;
   const whatsappNumber = String(activeCfg.supportWhatsapp || '919661692365').replace(/\D/g, '');
 
   useEffect(() => {
@@ -212,15 +214,15 @@ export default function Navbar({ currentUser, systemConfig, onOpenAuth, onLogout
           <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
           <span>
             {isFreeLaunch
-              ? 'Launch Offer: All 32+ Seller Tools, GSTR-1/3B JSON & Excel 100% Free'
-              : '32+ Free RAM Tools • GSTR-1 & GSTR-3B • Plans from ₹199'}
+              ? '100% Free Seller Suite: All 32+ Tools, GSTR-1/3B JSON & Excel Reports — Zero Fees'
+              : '32+ Browser RAM Tools • GSTR-1 & GSTR-3B • 30-Day & 365-Day Plans Active'}
           </span>
           <button
             type="button"
             onClick={() => navigate('/sample-report')}
             className="px-2 py-0.5 rounded bg-amber-400 text-slate-950 hover:bg-amber-300 font-extrabold text-[10px] sm:text-[11px] ml-1 transition"
           >
-            Start Free
+            {isFreeLaunch ? 'Open Tools' : 'Start Now'}
           </button>
         </span>
       </div>
@@ -482,18 +484,20 @@ export default function Navbar({ currentUser, systemConfig, onOpenAuth, onLogout
             Sample Report
           </NavLink>
 
-          <NavLink
-            to="/pricing"
-            className={({ isActive }) =>
-              `px-3 py-2 rounded-xl text-sm font-semibold transition ${
-                isActive
-                  ? 'text-purple-700 bg-purple-50'
-                  : 'text-slate-700 hover:text-purple-700 hover:bg-purple-50/70'
-              }`
-            }
-          >
-            Pricing
-          </NavLink>
+          {!isFreeLaunch && (
+            <NavLink
+              to="/pricing"
+              className={({ isActive }) =>
+                `px-3 py-2 rounded-xl text-sm font-semibold transition ${
+                  isActive
+                    ? 'text-purple-700 bg-purple-50'
+                    : 'text-slate-700 hover:text-purple-700 hover:bg-purple-50/70'
+                }`
+              }
+            >
+              Pricing
+            </NavLink>
+          )}
         </nav>
 
         {/* Right Actions: Theme Toggle + Live WhatsApp + Auth */}
@@ -531,7 +535,7 @@ export default function Navbar({ currentUser, systemConfig, onOpenAuth, onLogout
                   to="/dashboard"
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold shadow-sm transition"
                 >
-                  {lockStatus?.isLocked ? (
+                  {!isFreeLaunch && lockStatus?.isLocked ? (
                     <Lock className="w-3.5 h-3.5 text-amber-300" />
                   ) : (
                     <LayoutDashboard className="w-3.5 h-3.5" />
@@ -629,7 +633,7 @@ export default function Navbar({ currentUser, systemConfig, onOpenAuth, onLogout
             )}
           </div>
 
-          <div className="grid grid-cols-3 gap-2">
+          <div className={`grid gap-2 ${isFreeLaunch ? 'grid-cols-2' : 'grid-cols-3'}`}>
             <Link
               to="/tools/gstr1-filing"
               onClick={() => setMobileOpen(false)}
@@ -644,13 +648,15 @@ export default function Navbar({ currentUser, systemConfig, onOpenAuth, onLogout
             >
               📊 Sample Report
             </Link>
-            <Link
-              to="/pricing"
-              onClick={() => setMobileOpen(false)}
-              className="p-2.5 rounded-xl bg-purple-50 text-purple-800 text-xs font-bold text-center"
-            >
-              💎 Pricing
-            </Link>
+            {!isFreeLaunch && (
+              <Link
+                to="/pricing"
+                onClick={() => setMobileOpen(false)}
+                className="p-2.5 rounded-xl bg-purple-50 text-purple-800 text-xs font-bold text-center"
+              >
+                💎 Pricing
+              </Link>
+            )}
           </div>
 
           {MEGA_TOOLS_CATEGORIES.map((group) => (

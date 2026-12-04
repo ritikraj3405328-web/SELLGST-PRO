@@ -12,6 +12,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { MARKETPLACES_LIST, MARKETPLACE_ANALYTICS } from '../data/mockAnalytics';
+import { DEFAULT_SYSTEM_CONFIG } from '../firebase/config';
 
 const MARKETPLACE_CHECKS = {
   amazon: [
@@ -64,8 +65,10 @@ const MARKETPLACE_CHECKS = {
   ],
 };
 
-export default function MarketplacePage({ onOpenAuth }) {
+export default function MarketplacePage({ onOpenAuth, systemConfig }) {
   const { marketplaceId } = useParams();
+  const isFreeLaunch =
+    (systemConfig?.isFreeLaunchMode ?? DEFAULT_SYSTEM_CONFIG.isFreeLaunchMode) !== false;
   const activeMp =
     MARKETPLACES_LIST.find((m) => m.id === marketplaceId) || MARKETPLACES_LIST[0];
   const analytics = MARKETPLACE_ANALYTICS[activeMp.id] || MARKETPLACE_ANALYTICS.all;
@@ -133,7 +136,9 @@ export default function MarketplacePage({ onOpenAuth }) {
                     onOpenAuth &&
                     onOpenAuth(
                       'signup',
-                      `Create your free 30-day seller account to reconcile ${activeMp.name} payouts.`
+                      isFreeLaunch
+                        ? `Create your free seller account to reconcile ${activeMp.name} payouts.`
+                        : `Create your 30-day seller account to reconcile ${activeMp.name} payouts.`
                     )
                   }
                   className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-sm font-extrabold shadow-md shadow-purple-200 transition"
@@ -167,7 +172,7 @@ export default function MarketplacePage({ onOpenAuth }) {
                 <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                   <div>
                     <span className="text-[11px] font-bold uppercase text-purple-600">
-                      Sample 30-Day Audit
+                      {isFreeLaunch ? 'Sample Audit Overview' : 'Sample 30-Day Audit'}
                     </span>
                     <h2 className="text-base font-extrabold text-slate-900">
                       {analytics.label}

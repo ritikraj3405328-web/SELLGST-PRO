@@ -77,6 +77,9 @@ service cloud.firestore {
                       && request.resource.data.userId == userId
                       && request.resource.data.email == resource.data.email
                       && (!('planExpiryMs' in request.resource.data) || request.resource.data.planExpiryMs <= resource.data.planExpiryMs)
+                      && (!('planStartMs' in request.resource.data) || ('planStartMs' in resource.data && request.resource.data.planStartMs == resource.data.planStartMs))
+                      && (!('durationDays' in request.resource.data) || ('durationDays' in resource.data && request.resource.data.durationDays == resource.data.durationDays))
+                      && (!('approvedUtr' in request.resource.data) || ('approvedUtr' in resource.data && request.resource.data.approvedUtr == resource.data.approvedUtr))
                       && (!('planId' in request.resource.data) || request.resource.data.planId == resource.data.planId)
                       && (!('planLocked' in request.resource.data) || request.resource.data.planLocked == resource.data.planLocked || request.resource.data.planLocked == true)
                       && (!('isAdmin' in request.resource.data) || request.resource.data.isAdmin == false)

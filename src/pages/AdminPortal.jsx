@@ -37,6 +37,7 @@ import {
   verifySingleDigitMathQuiz,
   verifyAdminCredentials,
   updateMasterAdminPassword,
+  syncLocalVaultToCloudIfAuthenticated,
   hasAdminVaultConfigured,
   sanitizeText,
   validateStrongPassword,
@@ -211,6 +212,7 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
       setFbConnected(connected);
       if (connected) {
         setFbSyncError('');
+        syncLocalVaultToCloudIfAuthenticated().catch(() => {});
         if (isAuthenticated) {
           loadAdminData();
         }
@@ -434,7 +436,8 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
 
     setVerifying(true);
     try {
-      await updateMasterAdminPassword(newResetPassword, 'admin');
+      const configuredUsername = (import.meta.env.VITE_ADMIN_USERNAME || 'admin').trim();
+      const res = await updateMasterAdminPassword(newResetPassword, configuredUsername);
       clearRateLimit('admin_portal_login_gate_v3');
       clearRateLimit('admin_portal_otp_gate_v3');
       setVaultConfigured(true);
@@ -443,7 +446,11 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
       setPassword('');
       setGateView('credentials');
       refreshQuiz();
-      setLoginInfo('Master Admin Password saved securely in Firestore Vault! Login with your new password.');
+      setLoginInfo(
+        res?.syncedToCloud
+          ? 'Master Admin Password saved securely in Firestore Cloud Vault! Login with your new password.'
+          : 'New Admin Password verified & active for this browser! Login now and sync Firebase Cloud Auth once to replicate across devices.'
+      );
     } catch (err) {
       setLoginError(err?.message || 'Failed to update password hash.');
     } finally {
@@ -531,6 +538,10 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
     const currentLock = evaluatePlanLockStatus(seller).isLocked;
     const now = Date.now();
     const updated = await upsertSellerProfile(seller.userId, {
+      planId: currentLock ? (daysToAdd >= 365 ? 'enterprise_annual' : seller.planId && seller.planId !== 'free' ? seller.planId : 'scale') : seller.planId || 'free',
+      planName: currentLock ? (daysToAdd >= 365 ? 'Enterprise Annual' : seller.planName || 'Scale Pro') : seller.planName || 'Starter Free',
+      durationDays: daysToAdd,
+      planStartMs: now,
       planLocked: !currentLock,
       planExpiryMs: currentLock ? now + daysToAdd * 24 * 60 * 60 * 1000 : now - 60 * 1000,
       lockEmailSent: !currentLock,
@@ -806,7 +817,7 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
                     autoComplete="username"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
-                    placeholder="admin or ritikraj3405328@gmail.com"
+                    placeholder="Enter Admin Username or Master Email"
                     className="w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-200 focus:border-slate-950 text-sm font-semibold outline-none transition"
                   />
                 </div>
@@ -1246,13 +1257,13 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
             </div>
             <div className="text-sm sm:text-base font-extrabold text-slate-900">
               {liveSettings.isFreeLaunchMode !== false
-                ? '100% Free Launch Mode is ACTIVE (All Tools & JSON/Excel Exports Free)'
-                : 'Paid Subscription Mode is ACTIVE (Pricing Plans & Export Locks Enforced)'}
+                ? '100% Free Launch Mode is ACTIVE (All Pricing Hidden & Zero Locks)'
+                : 'Paid Subscription Mode is ACTIVE (All Pricing Visible & 30d/365d Firebase Locks Active)'}
             </div>
             <p className="text-xs text-slate-600">
               {liveSettings.isFreeLaunchMode !== false
-                ? 'Visitors can export GSTR-1/3B JSON and colored Excel freely with zero paywall. Click the button to enable paid plans anytime.'
-                : 'Premium GSTR-1/3B JSON and colored Excel exports require an approved UPI plan. Click to re-enable 100% Free Launch Mode.'}
+                ? 'All payment buttons, pricing cards & locks are hidden from visitors. Switch to Paid Mode anytime when ready to monetize.'
+                : 'Pricing plans are live across the site and all seller tools/exports enforce strict 30-day & 365-day Firebase subscription locks.'}
             </p>
           </div>
 
@@ -1471,6 +1482,15 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
                               >
                                 {lockInfo.isLocked ? 'Unlock +30d' : 'Lock'}
                               </button>
+                              {lockInfo.isLocked && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleSellerLock(s, 365)}
+                                  className="px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold bg-purple-600 hover:bg-purple-700 text-white transition"
+                                >
+                                  +365d
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => handleDeleteSeller(s)}

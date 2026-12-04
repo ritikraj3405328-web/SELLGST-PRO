@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import * as XLSX from 'xlsx';
 import {
   LayoutDashboard,
   Upload,
@@ -92,11 +91,19 @@ export default function DashboardPage({ currentUser, systemConfig, onOpenAuth, o
 
   const isFreeLaunch =
     (systemConfig?.isFreeLaunchMode ?? DEFAULT_SYSTEM_CONFIG.isFreeLaunchMode) !== false;
-  const lockStatus = currentUser ? evaluatePlanLockStatus(currentUser) : { isLocked: true, daysLeft: 0 };
+  const lockStatus = currentUser
+    ? evaluatePlanLockStatus(currentUser, { requirePaidPlan: !isFreeLaunch })
+    : { isLocked: true, daysLeft: 0 };
   const canExportFiles = isFreeLaunch || !lockStatus.isLocked;
 
   useEffect(() => {
-    if (!currentUser || !lockStatus.isLocked || currentUser.lockEmailSent) return;
+    if (isFreeLaunch && activeSection === 'billing') {
+      setActiveSection('overview');
+    }
+  }, [isFreeLaunch, activeSection]);
+
+  useEffect(() => {
+    if (isFreeLaunch || !currentUser || !lockStatus.isLocked || currentUser.lockEmailSent) return;
 
     const triggerLockNotice = async () => {
       const lockedAtStr = new Date(currentUser.planExpiryMs || Date.now()).toLocaleDateString(
@@ -201,6 +208,11 @@ export default function DashboardPage({ currentUser, systemConfig, onOpenAuth, o
     setUploadError('');
     setUploadSuccess('');
 
+    if (!isFreeLaunch && lockStatus.isLocked) {
+      setUploadError('Your subscription cycle is locked. Activate a 30-day or 365-day plan to upload settlement sheets.');
+      return;
+    }
+
     const fileValidation = validateUploadedFiles([file], {
       allowedExtensions: ['csv', 'xlsx', 'xls'],
       maxSizeMb: 25,
@@ -211,6 +223,7 @@ export default function DashboardPage({ currentUser, systemConfig, onOpenAuth, o
     }
 
     try {
+      const XLSX = await import('xlsx');
       const buffer = await file.arrayBuffer();
       const wb = XLSX.read(buffer, { type: 'array' });
       const firstSheet = wb.Sheets[wb.SheetNames[0]];
@@ -392,7 +405,12 @@ export default function DashboardPage({ currentUser, systemConfig, onOpenAuth, o
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {lockStatus.isLocked ? (
+          {isFreeLaunch ? (
+            <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-extrabold">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+              <span>Free Access • All Tools Unlocked</span>
+            </div>
+          ) : lockStatus.isLocked ? (
             <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-extrabold">
               <Lock className="w-4 h-4" />
               <span>Plan Locked (Cycle Ended)</span>
@@ -447,8 +465,8 @@ export default function DashboardPage({ currentUser, systemConfig, onOpenAuth, o
         </div>
       )}
 
-      {/* Pending Manual UPI Payment Approval Banner + Push Alert Button */}
-      {currentUser.paymentPending && (
+      {/* Pending Manual UPI Payment Approval Banner + Push Alert Button (Hidden in Free Launch Mode) */}
+      {!isFreeLaunch && currentUser.paymentPending && (
         <div className="mb-6 p-4 sm:p-5 rounded-2xl bg-amber-50 border-2 border-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-fade-up">
           <div className="flex items-start gap-3">
             <Clock className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
@@ -539,18 +557,20 @@ export default function DashboardPage({ currentUser, systemConfig, onOpenAuth, o
           <Upload className="w-3.5 h-3.5" /> Upload Settlement CSV / XLSX
         </button>
 
-        <button
-          type="button"
-          onClick={() => setActiveSection('billing')}
-          className={`px-4 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 transition ${
-            activeSection === 'billing'
-              ? 'bg-purple-600 text-white'
-              : 'bg-slate-100 text-slate-700 hover:bg-purple-50'
-          }`}
-        >
-          {lockStatus.isLocked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
-          Plans &amp; Cycle Status
-        </button>
+        {!isFreeLaunch && (
+          <button
+            type="button"
+            onClick={() => setActiveSection('billing')}
+            className={`px-4 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 transition ${
+              activeSection === 'billing'
+                ? 'bg-purple-600 text-white'
+                : 'bg-slate-100 text-slate-700 hover:bg-purple-50'
+            }`}
+          >
+            {lockStatus.isLocked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+            Plans &amp; Cycle Status
+          </button>
+        )}
       </div>
 
       {uploadSuccess && (
@@ -802,8 +822,8 @@ export default function DashboardPage({ currentUser, systemConfig, onOpenAuth, o
         </div>
       )}
 
-      {/* SECTION 3: PLANS & CYCLE STATUS */}
-      {activeSection === 'billing' && (
+      {/* SECTION 3: PLANS & CYCLE STATUS (Only visible when Paid Mode is active) */}
+      {!isFreeLaunch && activeSection === 'billing' && (
         <div className="space-y-6 animate-fade-up">
           <div className="saas-card p-5 border-purple-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>

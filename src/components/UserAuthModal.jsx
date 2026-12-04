@@ -71,7 +71,10 @@ export default function UserAuthModal({
   onClose,
   onAuthSuccess,
   gateReason = '',
+  systemConfig,
 }) {
+  const isFreeLaunch =
+    (systemConfig?.isFreeLaunchMode ?? DEFAULT_SYSTEM_CONFIG.isFreeLaunchMode) !== false;
   const [mode, setMode] = useState(initialMode);
   const [step, setStep] = useState('form');
   const [name, setName] = useState('');
@@ -345,7 +348,7 @@ export default function UserAuthModal({
             name: pendingPayload.name,
             email: pendingPayload.email,
             phone: pendingPayload.phone,
-            planName: 'Starter Free (30-Day Cycle)',
+            planName: isFreeLaunch ? 'Free Seller Access' : 'Starter Free (30-Day Cycle)',
             expiryDateStr,
           }),
           meta: { userId, source },
