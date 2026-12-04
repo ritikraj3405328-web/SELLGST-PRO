@@ -713,6 +713,14 @@ export async function signInFirebaseAdminWithDetails(email, password) {
   }
 }
 
+export function resolveAppsScriptWebhookUrl(rawVal) {
+  const trimmed = String(rawVal || '').trim();
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  const cleanId = trimmed.replace(/^\/+|\/+$/g, '');
+  return `https://script.google.com/macros/s/${cleanId}/exec`;
+}
+
 export async function dispatchColorfulEmail({ to, subject, type, htmlBody, meta = {} }) {
   const sentAtMs = Math.floor(Date.now());
   const record = {
@@ -748,7 +756,7 @@ export async function dispatchColorfulEmail({ to, subject, type, htmlBody, meta 
     }
   }
 
-  const webhookUrl = (import.meta.env.VITE_EMAIL_WEBHOOK_URL || '').trim();
+  const webhookUrl = resolveAppsScriptWebhookUrl(import.meta.env.VITE_EMAIL_WEBHOOK_URL);
   const webhookSecret = (import.meta.env.VITE_WEBHOOK_SECRET || '').trim();
 
   if (webhookUrl) {

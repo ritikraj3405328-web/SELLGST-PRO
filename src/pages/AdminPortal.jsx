@@ -66,6 +66,7 @@ import {
   dispatchColorfulEmail,
   ensureFirebaseAdminSession,
   signInFirebaseAdminWithDetails,
+  resolveAppsScriptWebhookUrl,
   auth,
 } from '../firebase/config';
 import {
@@ -256,6 +257,13 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
   }, [isAuthenticated, fbConnected]);
 
   const sendAdminSecurityOtp = async (purposeLabel, emailType) => {
+    const webhookUrl = resolveAppsScriptWebhookUrl(import.meta.env.VITE_EMAIL_WEBHOOK_URL);
+    if (!webhookUrl) {
+      throw new Error(
+        'Gmail OTP Relay (VITE_EMAIL_WEBHOOK_URL) is not configured in environment variables.'
+      );
+    }
+
     const code = String(Math.floor(100000 + Math.random() * 900000));
     const expires = Date.now() + 5 * 60 * 1000;
     setGeneratedAdminOtp(code);
@@ -270,13 +278,19 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
       purpose: purposeLabel,
     });
 
-    await dispatchColorfulEmail({
+    const mailRes = await dispatchColorfulEmail({
       to: masterEmail,
       subject: `🔐 SellGst-Pro Admin OTP: ${code} (${purposeLabel})`,
       type: emailType,
       htmlBody,
       meta: { role: 'master_admin' },
     });
+
+    if (!mailRes?.delivered) {
+      throw new Error(
+        'Unable to reach Gmail OTP relay. Check VITE_EMAIL_WEBHOOK_URL and Apps Script deployment permissions.'
+      );
+    }
   };
 
   const handleAdminCredentialSubmit = async (e) => {
@@ -421,6 +435,8 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
     setVerifying(true);
     try {
       await updateMasterAdminPassword(newResetPassword, 'admin');
+      clearRateLimit('admin_portal_login_gate_v3');
+      clearRateLimit('admin_portal_otp_gate_v3');
       setVaultConfigured(true);
       setNewResetPassword('');
       setConfirmResetPassword('');
@@ -763,10 +779,9 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
               <form onSubmit={handleAdminCredentialSubmit} className="space-y-4">
                 {!vaultConfigured && (
                   <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-2">
-                    <div className="font-extrabold">First-Time Master Admin Vault Setup Needed</div>
+                    <div className="font-extrabold">First-Time Master Admin Vault Setup</div>
                     <p className="text-[11px] leading-relaxed">
-                      Zero hardcoded passwords exist in code. Set your strong salted-bcrypt password once via 6-digit Gmail OTP sent strictly to{' '}
-                      <strong>{masterEmail}</strong>.
+                      Enter your Firebase Auth password for <strong>{masterEmail}</strong> directly below, or set a custom Admin Vault password via 6-digit Gmail OTP:
                     </p>
                     <button
                       type="button"

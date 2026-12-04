@@ -14,8 +14,9 @@
 
 ## Step 2: Verify Firebase Authentication Master Admin Account
 1. In Firebase Console (`sellgstpro`), go to **Authentication → Users**.
-2. Confirm that **`ritikraj3405328@gmail.com`** exists with Email/Password sign-in enabled and matches authorized Admin UIDs (`wjvtDfGzfWZAhIPR7SkkSaREMfo2` or `dslj6E7AcoOl9FpX2HO86TkMFoR2`).
+2. Confirm that **`ritikraj3405328@gmail.com`** exists with Email/Password sign-in enabled and matches authorized Admin UIDs (`sss8ksZhATXeB5K0ik8Gg98XmSw1`, `wjvtDfGzfWZAhIPR7SkkSaREMfo2`, or `dslj6E7AcoOl9FpX2HO86TkMFoR2`).
 3. Keep Email/Password provider enabled under **Authentication → Sign-in method**.
+4. You can now sign in directly at `/admin` using your **Firebase Auth password** (with 6-digit Gmail OTP) — it automatically initializes `admin_vault/master_credentials` in Firestore!
 
 ---
 

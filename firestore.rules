@@ -10,6 +10,7 @@ service cloud.firestore {
     // Master Admin Verification (Authorized UIDs + Verified Admin Email)
     function isMasterAdmin() {
       return request.auth != null && (
+        request.auth.uid == 'sss8ksZhATXeB5K0ik8Gg98XmSw1' ||
         request.auth.uid == 'wjvtDfGzfWZAhIPR7SkkSaREMfo2' ||
         request.auth.uid == 'dslj6E7AcoOl9FpX2HO86TkMFoR2' ||
         (request.auth.token.email != null &&

@@ -1,6 +1,6 @@
 import bcrypt from 'bcryptjs';
 import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
-import { db, isFirebaseConfigured } from '../firebase/config';
+import { db, isFirebaseConfigured, signInFirebaseAdminWithDetails } from '../firebase/config';
 
 const RATE_LIMIT_STORAGE_KEY = 'sellgst_pro_rate_limits_v3';
 const ADMIN_TOKEN_STORAGE_KEY = 'sellgst_pro_admin_token_v3';
@@ -313,17 +313,27 @@ export async function verifyAdminCredentials({ username, password }) {
 
   // 1. Check Firestore Admin Vault Salted Bcrypt Hash
   if (vault?.passwordHash && vault.passwordHash.startsWith('$2')) {
-    return await verifyPassword(cleanPass, vault.passwordHash);
+    const okVault = await verifyPassword(cleanPass, vault.passwordHash);
+    if (okVault) return true;
   }
 
   // 2. Check Cloudflare/Vite Env Hash (VITE_ADMIN_PASSWORD_HASH)
   const envHash = (import.meta.env.VITE_ADMIN_PASSWORD_HASH || '').trim();
   if (envHash && envHash.startsWith('$2')) {
-    const ok = await verifyPassword(cleanPass, envHash);
-    if (ok) {
+    const okEnv = await verifyPassword(cleanPass, envHash);
+    if (okEnv) {
       await updateMasterAdminPassword(cleanPass, expectedUser).catch(() => {});
+      return true;
     }
-    return ok;
+  }
+
+  // 3. Verify directly against Google Firebase Authentication for Master Admin email
+  if (isFirebaseConfigured) {
+    const fbRes = await signInFirebaseAdminWithDetails(masterEmail, cleanPass);
+    if (fbRes.ok) {
+      await updateMasterAdminPassword(cleanPass, expectedUser).catch(() => {});
+      return true;
+    }
   }
 
   return false;
