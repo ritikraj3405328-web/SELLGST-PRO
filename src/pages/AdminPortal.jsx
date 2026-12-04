@@ -94,7 +94,7 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
   const [loginInfo, setLoginInfo] = useState('');
   const [verifying, setVerifying] = useState(false);
 
-  // Admin Email OTP & Reset State
+  // Admin Email OTP, Diagnostics & Safe Recovery State
   const [adminOtpInput, setAdminOtpInput] = useState('');
   const [generatedAdminOtp, setGeneratedAdminOtp] = useState('');
   const [adminOtpExpiry, setAdminOtpExpiry] = useState(0);
@@ -102,6 +102,9 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
   const [verifiedUsername, setVerifiedUsername] = useState('admin');
   const [newResetPassword, setNewResetPassword] = useState('');
   const [confirmResetPassword, setConfirmResetPassword] = useState('');
+  const [otpDiagnostic, setOtpDiagnostic] = useState(null);
+  const [showMasterRecovery, setShowMasterRecovery] = useState(false);
+  const [recoveryPassword, setRecoveryPassword] = useState('');
 
   // --- ADMIN CONSOLE DASHBOARD STATE ---
   const [activeTab, setActiveTab] = useState('approvals');
@@ -141,7 +144,9 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
     liveSettings.adminAlertEmail ||
     import.meta.env.VITE_ADMIN_ALERT_EMAIL ||
     'ritikraj3405328@gmail.com'
-  ).trim();
+  )
+    .trim()
+    .toLowerCase();
 
   const triggerToast = (msg) => {
     setToastMsg(msg);
@@ -259,11 +264,18 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
   }, [isAuthenticated, fbConnected]);
 
   const sendAdminSecurityOtp = async (purposeLabel, emailType) => {
+    setOtpDiagnostic(null);
+
     const webhookUrl = resolveAppsScriptWebhookUrl(import.meta.env.VITE_EMAIL_WEBHOOK_URL);
     if (!webhookUrl) {
-      throw new Error(
-        'Gmail OTP Relay (VITE_EMAIL_WEBHOOK_URL) is not configured in environment variables.'
-      );
+      const diag = {
+        code: 'MISSING_WEBHOOK',
+        httpStatus: 0,
+        message:
+          'Gmail OTP Relay (VITE_EMAIL_WEBHOOK_URL) is not configured in Cloudflare Pages environment variables.',
+      };
+      setOtpDiagnostic(diag);
+      throw new Error(diag.message);
     }
 
     const code = String(Math.floor(100000 + Math.random() * 900000));
@@ -289,16 +301,25 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
     });
 
     if (!mailRes?.delivered) {
-      throw new Error(
-        'Unable to reach Gmail OTP relay. Check VITE_EMAIL_WEBHOOK_URL and Apps Script deployment permissions.'
-      );
+      const diag = {
+        code: mailRes?.diagnosticCode || 'WEBHOOK_FAILED',
+        httpStatus: mailRes?.httpStatus || 0,
+        message:
+          mailRes?.errorMessage ||
+          'Unable to deliver Gmail OTP via Google Apps Script. Check VITE_WEBHOOK_SECRET and Apps Script deployment.',
+      };
+      setOtpDiagnostic(diag);
+      throw new Error(diag.message);
     }
+
+    setOtpDiagnostic(null);
   };
 
   const handleAdminCredentialSubmit = async (e) => {
     e.preventDefault();
     setLoginError('');
     setLoginInfo('');
+    setOtpDiagnostic(null);
 
     const rateKey = 'admin_portal_login_gate_v3';
     const rateStatus = checkRateLimit(rateKey);
@@ -340,12 +361,21 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
         setFbSyncError('');
       }
 
-      await sendAdminSecurityOtp('Master Admin Console Login', 'ADMIN_LOGIN_OTP');
       setVerifiedUsername(username.trim() || 'admin');
-      setGateView('otp');
-      setLoginInfo(`6-digit login OTP sent to ${masterEmail}. Check Inbox or Spam.`);
+
+      try {
+        await sendAdminSecurityOtp('Master Admin Console Login', 'ADMIN_LOGIN_OTP');
+        setShowMasterRecovery(false);
+        setGateView('otp');
+        setLoginInfo(`6-digit login OTP sent to ${masterEmail}. Check Inbox or Spam.`);
+      } catch (otpErr) {
+        // Keep gate open on OTP step with honest diagnostic + anti-lockout Firebase Master Recovery
+        setGateView('otp');
+        setShowMasterRecovery(true);
+        setLoginError(otpErr?.message || 'Gmail OTP could not be sent.');
+      }
     } catch (err) {
-      setLoginError(err?.message || 'Verification failed. Check email webhook configuration.');
+      setLoginError(err?.message || 'Verification failed. Check configuration.');
     } finally {
       setVerifying(false);
     }
@@ -385,7 +415,6 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
     clearRateLimit('admin_portal_login_gate_v3');
     clearRateLimit(rateKey);
 
-    // Request browser push notification permission right as Admin unlocks console
     const perm = await requestBrowserNotificationPermission();
     setNotifStatus(perm);
 
@@ -393,10 +422,72 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
     setIsAuthenticated(true);
   };
 
+  // Safe Anti-Lockout Fallback: Only unlocks after Layer 1 & 2 pass AND live Google Firebase Auth verifies Master Email password
+  const handleFirebaseRecoveryUnlock = async (e) => {
+    e.preventDefault();
+    setLoginError('');
+
+    const rateKey = 'admin_portal_otp_gate_v3';
+    const rateStatus = checkRateLimit(rateKey);
+    if (rateStatus.blocked) {
+      setLoginError('Too many failed recovery attempts. Locked for 15 minutes.');
+      return;
+    }
+
+    const cleanRecPass = String(recoveryPassword || '');
+    if (!cleanRecPass) {
+      setLoginError(`Enter your live Firebase Auth password for ${masterEmail}.`);
+      return;
+    }
+
+    setVerifying(true);
+    try {
+      const res = await signInFirebaseAdminWithDetails(masterEmail, cleanRecPass, {
+        forceVerify: true,
+      });
+
+      if (!res.ok || res.email?.toLowerCase() !== masterEmail) {
+        const updated = recordFailedAttempt(rateKey);
+        setLoginError(
+          updated.blocked
+            ? 'Maximum attempts reached. Locked for 15 minutes.'
+            : `${res.error || 'Firebase Master Auth verification failed.'} (${updated.remainingAttempts} attempt(s) left)`
+        );
+        return;
+      }
+
+      if (auth?.currentUser) {
+        await auth.currentUser.getIdToken(true);
+      }
+
+      clearRateLimit('admin_portal_login_gate_v3');
+      clearRateLimit(rateKey);
+      setFbConnected(true);
+      setRecoveryPassword('');
+      setOtpDiagnostic(null);
+
+      const perm = await requestBrowserNotificationPermission();
+      setNotifStatus(perm);
+
+      createAdminSessionToken(verifiedUsername);
+      setIsAuthenticated(true);
+    } catch (err) {
+      const updated = recordFailedAttempt(rateKey);
+      setLoginError(
+        updated.blocked
+          ? 'Maximum attempts reached. Locked for 15 minutes.'
+          : err?.message || 'Master Firebase recovery failed.'
+      );
+    } finally {
+      setVerifying(false);
+    }
+  };
+
   const handleStartAdminPasswordReset = async (e) => {
     e.preventDefault();
     setLoginError('');
     setLoginInfo('');
+    setOtpDiagnostic(null);
 
     const passCheck = validateStrongPassword(newResetPassword);
     if (!passCheck.valid) {
@@ -909,54 +1000,145 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
             )}
 
             {gateView === 'otp' && (
-              <form onSubmit={handleVerifyAdminLoginOtp} className="space-y-4">
-                <div className="p-4 rounded-2xl bg-purple-50 border-2 border-purple-200 text-center">
-                  <div className="text-[11px] font-extrabold uppercase text-purple-800">
-                    2-STEP GMAIL OTP VERIFICATION
-                  </div>
-                  <p className="text-xs text-slate-600 mt-1">
-                    Enter the 6-digit OTP sent to <strong>{masterEmail}</strong>
-                  </p>
-
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={6}
-                    required
-                    value={adminOtpInput}
-                    onChange={(e) => setAdminOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                    placeholder="• • • • • •"
-                    className="mt-3 w-full text-center text-2xl font-extrabold tracking-[0.45em] py-3 rounded-xl border-2 border-slate-900 focus:border-purple-600 outline-none bg-white text-slate-950 font-mono"
-                  />
-
-                  <div className="flex items-center justify-between text-[11px] text-slate-500 mt-2.5">
-                    <span>
-                      Expires in:{' '}
-                      <strong className="text-purple-700">
-                        {Math.floor(otpSecondsLeft / 60)}:
-                        {String(otpSecondsLeft % 60).padStart(2, '0')}
-                      </strong>
-                    </span>
+              <div className="space-y-4">
+                {otpDiagnostic && (
+                  <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 text-xs space-y-1.5">
+                    <div className="font-extrabold flex items-center justify-between gap-2">
+                      <span>Gmail OTP Delivery Diagnostic ({otpDiagnostic.code})</span>
+                      {otpDiagnostic.httpStatus > 0 && (
+                        <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-amber-200/70">
+                          HTTP {otpDiagnostic.httpStatus}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] leading-relaxed">{otpDiagnostic.message}</p>
                     <button
                       type="button"
-                      onClick={() =>
-                        sendAdminSecurityOtp('Master Admin Console Login', 'ADMIN_LOGIN_OTP').then(
-                          () => setLoginInfo(`Fresh OTP sent to ${masterEmail}.`)
-                        )
-                      }
-                      className="font-bold text-purple-700 hover:underline inline-flex items-center gap-1"
+                      disabled={verifying}
+                      onClick={async () => {
+                        setLoginError('');
+                        setLoginInfo('');
+                        setVerifying(true);
+                        try {
+                          await sendAdminSecurityOtp('Master Admin Console Login', 'ADMIN_LOGIN_OTP');
+                          setShowMasterRecovery(false);
+                          setLoginInfo(`6-digit login OTP sent to ${masterEmail}. Check Inbox or Spam.`);
+                        } catch (err) {
+                          setLoginError(err?.message || 'Failed to resend OTP.');
+                        } finally {
+                          setVerifying(false);
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-extrabold inline-flex items-center gap-1 transition disabled:opacity-60"
                     >
-                      <RefreshCw className="w-3 h-3" /> Resend OTP
+                      <RefreshCw className="w-3 h-3" /> {verifying ? 'Retrying...' : 'Retry Send OTP'}
                     </button>
                   </div>
+                )}
+
+                <form onSubmit={handleVerifyAdminLoginOtp} className="space-y-4">
+                  <div className="p-4 rounded-2xl bg-purple-50 border-2 border-purple-200 text-center">
+                    <div className="text-[11px] font-extrabold uppercase text-purple-800">
+                      2-STEP GMAIL OTP VERIFICATION
+                    </div>
+                    <p className="text-xs text-slate-600 mt-1">
+                      Enter the 6-digit OTP sent to <strong>{masterEmail}</strong>
+                    </p>
+
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      required
+                      value={adminOtpInput}
+                      onChange={(e) => setAdminOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder="• • • • • •"
+                      className="mt-3 w-full text-center text-2xl font-extrabold tracking-[0.45em] py-3 rounded-xl border-2 border-slate-900 focus:border-purple-600 outline-none bg-white text-slate-950 font-mono"
+                    />
+
+                    <div className="flex items-center justify-between text-[11px] text-slate-500 mt-2.5">
+                      <span>
+                        Expires in:{' '}
+                        <strong className="text-purple-700">
+                          {Math.floor(otpSecondsLeft / 60)}:
+                          {String(otpSecondsLeft % 60).padStart(2, '0')}
+                        </strong>
+                      </span>
+                      <button
+                        type="button"
+                        disabled={verifying}
+                        onClick={async () => {
+                          setLoginError('');
+                          setLoginInfo('');
+                          setVerifying(true);
+                          try {
+                            await sendAdminSecurityOtp('Master Admin Console Login', 'ADMIN_LOGIN_OTP');
+                            setShowMasterRecovery(false);
+                            setLoginInfo(`Fresh OTP sent to ${masterEmail}. Check Inbox or Spam.`);
+                          } catch (err) {
+                            setLoginError(err?.message || 'Unable to send fresh OTP.');
+                          } finally {
+                            setVerifying(false);
+                          }
+                        }}
+                        className="font-bold text-purple-700 hover:underline inline-flex items-center gap-1 disabled:opacity-60"
+                      >
+                        <RefreshCw className="w-3 h-3" /> {verifying ? 'Sending...' : 'Resend OTP'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={verifying}
+                    className="w-full py-3.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-sm font-extrabold shadow-lg transition disabled:opacity-60"
+                  >
+                    Unlock Admin Console
+                  </button>
+                </form>
+
+                <div className="pt-1 text-center">
+                  <button
+                    type="button"
+                    onClick={() => setShowMasterRecovery((v) => !v)}
+                    className="text-[11px] font-bold text-purple-700 hover:underline"
+                  >
+                    {showMasterRecovery
+                      ? 'Hide Firebase Master Recovery'
+                      : 'OTP delayed or webhook down? Recover with Master Firebase Auth'}
+                  </button>
                 </div>
 
-                <button
-                  type="submit"
-                  className="w-full py-3.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-sm font-extrabold shadow-lg transition"
-                >
-                  Unlock Admin Console
-                </button>
+                {showMasterRecovery && (
+                  <form
+                    onSubmit={handleFirebaseRecoveryUnlock}
+                    className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3"
+                  >
+                    <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-900">
+                      <ShieldCheck className="w-4 h-4 text-purple-700 shrink-0" />
+                      <span>Safe Anti-Lockout: Firebase Master Recovery</span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 leading-relaxed">
+                      Verify live Google Firebase Auth for <strong>{masterEmail}</strong> to unlock Admin Console without waiting for Gmail OTP.
+                    </p>
+                    <input
+                      type="password"
+                      required
+                      autoComplete="current-password"
+                      value={recoveryPassword}
+                      onChange={(e) => setRecoveryPassword(e.target.value)}
+                      placeholder="Enter Firebase Auth password"
+                      className="w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-200 focus:border-purple-600 bg-white text-sm font-semibold outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={verifying}
+                      className="w-full py-2.5 rounded-xl bg-slate-950 hover:bg-purple-700 text-white text-xs font-extrabold transition disabled:opacity-60"
+                    >
+                      {verifying ? 'Verifying with Firebase...' : 'Verify Firebase Auth & Unlock →'}
+                    </button>
+                  </form>
+                )}
 
                 <button
                   type="button"
@@ -964,12 +1146,14 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
                     setGateView('credentials');
                     setLoginError('');
                     setLoginInfo('');
+                    setOtpDiagnostic(null);
+                    setShowMasterRecovery(false);
                   }}
                   className="w-full text-center text-xs font-bold text-slate-500 hover:text-slate-900"
                 >
                   ← Back to Password
                 </button>
-              </form>
+              </div>
             )}
 
             {gateView === 'reset_form' && (
@@ -1009,7 +1193,7 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
                 <button
                   type="submit"
                   disabled={verifying}
-                  className="w-full py-3.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-sm font-extrabold shadow-lg transition"
+                  className="w-full py-3.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-sm font-extrabold shadow-lg transition disabled:opacity-60"
                 >
                   {verifying ? 'Sending Reset OTP...' : 'Send Reset OTP to Gmail'}
                 </button>
@@ -1019,6 +1203,7 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
                   onClick={() => {
                     setGateView('credentials');
                     setLoginError('');
+                    setOtpDiagnostic(null);
                   }}
                   className="w-full text-center text-xs font-bold text-slate-500 hover:text-slate-900"
                 >
@@ -1043,12 +1228,41 @@ export default function AdminPortal({ systemConfig, onSystemConfigUpdated }) {
                     placeholder="• • • • • •"
                     className="mt-3 w-full text-center text-2xl font-extrabold tracking-[0.45em] py-3 rounded-xl border-2 border-slate-900 bg-white font-mono"
                   />
+                  <div className="flex items-center justify-between text-[11px] text-slate-500 mt-2.5">
+                    <span>
+                      Expires in:{' '}
+                      <strong className="text-purple-700">
+                        {Math.floor(otpSecondsLeft / 60)}:
+                        {String(otpSecondsLeft % 60).padStart(2, '0')}
+                      </strong>
+                    </span>
+                    <button
+                      type="button"
+                      disabled={verifying}
+                      onClick={async () => {
+                        setLoginError('');
+                        setLoginInfo('');
+                        setVerifying(true);
+                        try {
+                          await sendAdminSecurityOtp('Master Admin Password Reset', 'ADMIN_RESET_OTP');
+                          setLoginInfo(`Fresh reset OTP sent to ${masterEmail}.`);
+                        } catch (err) {
+                          setLoginError(err?.message || 'Failed to resend reset OTP.');
+                        } finally {
+                          setVerifying(false);
+                        }
+                      }}
+                      className="font-bold text-purple-700 hover:underline inline-flex items-center gap-1 disabled:opacity-60"
+                    >
+                      <RefreshCw className="w-3 h-3" /> {verifying ? 'Sending...' : 'Resend OTP'}
+                    </button>
+                  </div>
                 </div>
 
                 <button
                   type="submit"
                   disabled={verifying}
-                  className="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-extrabold shadow-lg transition"
+                  className="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-extrabold shadow-lg transition disabled:opacity-60"
                 >
                   {verifying ? 'Updating Password...' : 'Verify OTP & Save New Password'}
                 </button>

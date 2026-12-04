@@ -775,30 +775,75 @@ export async function ensureFirebaseAdminSession(email, password) {
   }
 }
 
-export async function signInFirebaseAdminWithDetails(email, password) {
+export async function signInFirebaseAdminWithDetails(
+  email,
+  password,
+  { forceVerify = false } = {}
+) {
   if (!isFirebaseConfigured || !auth) {
-    return { ok: false, error: 'Firebase environment variables are not configured.' };
+    return { ok: false, error: 'Firebase environment variables are not configured.', uid: '', email: '' };
   }
-  if (!email || !password) {
-    return { ok: false, error: 'Please enter your Firebase Auth email and password.' };
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail || !password) {
+    return { ok: false, error: 'Please enter your Firebase Auth email and password.', uid: '', email: '' };
   }
   try {
-    if (auth.currentUser?.email?.toLowerCase() === email.toLowerCase()) {
-      return { ok: true, error: '' };
+    if (
+      !forceVerify &&
+      auth.currentUser?.email &&
+      auth.currentUser.email.toLowerCase() === cleanEmail
+    ) {
+      return {
+        ok: true,
+        error: '',
+        uid: auth.currentUser.uid || '',
+        email: auth.currentUser.email,
+      };
     }
-    await signInWithEmailAndPassword(auth, email.trim(), password);
-    return { ok: true, error: '' };
+    const cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
+    return {
+      ok: true,
+      error: '',
+      uid: cred?.user?.uid || auth.currentUser?.uid || '',
+      email: cred?.user?.email || cleanEmail,
+    };
   } catch (err) {
-    return { ok: false, error: err?.message || 'Firebase Auth login failed.' };
+    return {
+      ok: false,
+      error: err?.message || 'Firebase Auth login failed.',
+      uid: '',
+      email: '',
+    };
   }
 }
 
+function sanitizeEnvSecret(rawVal) {
+  return String(rawVal || '')
+    .replace(/[\r\n\u200B-\u200D\uFEFF]+/g, '')
+    .trim();
+}
+
 export function resolveAppsScriptWebhookUrl(rawVal) {
-  const trimmed = String(rawVal || '').trim();
+  const trimmed = String(rawVal || '')
+    .replace(/[\r\n\t\u200B-\u200D\uFEFF]+/g, '')
+    .trim();
   if (!trimmed) return '';
   if (/^https?:\/\//i.test(trimmed)) return trimmed;
   const cleanId = trimmed.replace(/^\/+|\/+$/g, '');
   return `https://script.google.com/macros/s/${cleanId}/exec`;
+}
+
+function updateOutboxRecordStatus(record) {
+  try {
+    const existing = JSON.parse(localStorage.getItem(LOCAL_EMAIL_OUTBOX_KEY) || '[]');
+    const updated = [
+      record,
+      ...existing.filter((item) => item && item.id !== record.id),
+    ].slice(0, 40);
+    localStorage.setItem(LOCAL_EMAIL_OUTBOX_KEY, JSON.stringify(updated));
+  } catch {
+    // ignore storage quota errors
+  }
 }
 
 export async function dispatchColorfulEmail({ to, subject, type, htmlBody, meta = {} }) {
@@ -812,15 +857,12 @@ export async function dispatchColorfulEmail({ to, subject, type, htmlBody, meta 
     meta,
     sentAtMs,
     delivered: false,
+    errorMessage: '',
+    diagnosticCode: '',
+    httpStatus: 0,
   };
 
-  try {
-    const existing = JSON.parse(localStorage.getItem(LOCAL_EMAIL_OUTBOX_KEY) || '[]');
-    const updated = [record, ...existing].slice(0, 40);
-    localStorage.setItem(LOCAL_EMAIL_OUTBOX_KEY, JSON.stringify(updated));
-  } catch {
-    // ignore
-  }
+  updateOutboxRecordStatus(record);
 
   if (isFirebaseConfigured && db) {
     try {
@@ -832,34 +874,126 @@ export async function dispatchColorfulEmail({ to, subject, type, htmlBody, meta 
         createdAt: serverTimestamp(),
       });
     } catch {
-      // ignore
+      // ignore Firestore logging failure if offline or unauthenticated
     }
   }
 
   const webhookUrl = resolveAppsScriptWebhookUrl(import.meta.env.VITE_EMAIL_WEBHOOK_URL);
-  const webhookSecret = (import.meta.env.VITE_WEBHOOK_SECRET || '').trim();
+  const webhookSecret = sanitizeEnvSecret(import.meta.env.VITE_WEBHOOK_SECRET);
 
-  if (webhookUrl) {
-    try {
-      await fetch(webhookUrl, {
-        method: 'POST',
-        mode: 'no-cors',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({
-          secret: webhookSecret,
-          to: record.to,
-          subject: record.subject,
-          type: record.type,
-          htmlBody: record.htmlBody,
-        }),
-      });
-      record.delivered = true;
-    } catch (err) {
-      console.warn('Google Apps Script email delivery error:', err?.message);
-    }
+  if (!webhookUrl) {
+    record.diagnosticCode = 'MISSING_WEBHOOK';
+    record.errorMessage =
+      'VITE_EMAIL_WEBHOOK_URL is empty. Add your Google Apps Script Web App (/exec) URL in Cloudflare Pages Environment Variables.';
+    updateOutboxRecordStatus(record);
+    return record;
   }
 
-  return record;
+  if (/\/dev(\?|$)/i.test(webhookUrl)) {
+    record.diagnosticCode = 'INVALID_DEV_URL';
+    record.errorMessage =
+      'VITE_EMAIL_WEBHOOK_URL ends with /dev (test-only link). Deploy Apps Script as a Web App ("Anyone") and use the /exec URL.';
+    updateOutboxRecordStatus(record);
+    return record;
+  }
+
+  if (!webhookSecret) {
+    record.diagnosticCode = 'MISSING_SECRET';
+    record.errorMessage =
+      'VITE_WEBHOOK_SECRET is empty in Cloudflare Pages Environment Variables.';
+    updateOutboxRecordStatus(record);
+    return record;
+  }
+
+  try {
+    // Use CORS-safelisted text/plain so Google Apps Script needs zero OPTIONS preflight,
+    // while mode: 'cors' + redirect: 'follow' reads the real JSON response from script.googleusercontent.com.
+    const response = await fetch(webhookUrl, {
+      method: 'POST',
+      mode: 'cors',
+      redirect: 'follow',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        secret: webhookSecret,
+        secretKey: webhookSecret,
+        to: record.to,
+        subject: record.subject,
+        type: record.type,
+        htmlBody: record.htmlBody,
+      }),
+    });
+
+    record.httpStatus = response.status;
+    const finalUrl = String(response.url || '');
+    const rawBody = await response.text().catch(() => '');
+    const trimmedBody = rawBody.trim();
+
+    if (
+      finalUrl.includes('accounts.google.com') ||
+      /^<!doctype/i.test(trimmedBody) ||
+      /^<html/i.test(trimmedBody)
+    ) {
+      record.diagnosticCode = 'ACCESS_NOT_ANYONE';
+      record.errorMessage =
+        'Google Apps Script returned a Login/HTML page instead of JSON. In Apps Script Deploy → Manage deployments, set "Who has access" to "Anyone" and deploy a New Version.';
+      updateOutboxRecordStatus(record);
+      return record;
+    }
+
+    if (!response.ok) {
+      record.diagnosticCode = 'SCRIPT_HTTP_ERROR';
+      record.errorMessage = `Google Apps Script rejected the request (HTTP ${response.status}). Check your Apps Script deployment URL and permissions.`;
+      updateOutboxRecordStatus(record);
+      return record;
+    }
+
+    let parsed = null;
+    if (trimmedBody) {
+      try {
+        parsed = JSON.parse(trimmedBody);
+      } catch {
+        parsed = null;
+      }
+    }
+
+    if (parsed && (parsed.ok === false || parsed.status === 'error' || parsed.error)) {
+      const serverErr = String(parsed.error || parsed.message || 'Apps Script returned ok:false');
+      const isSecretErr = /secret|unauthorized|forbidden|token|key/i.test(serverErr);
+      record.diagnosticCode = isSecretErr ? 'SECRET_MISMATCH' : 'SCRIPT_REJECTED';
+      record.errorMessage = isSecretErr
+        ? `Apps Script rejected the request ("${serverErr}"). Your Apps Script Code.gs secret does not match Cloudflare Pages VITE_WEBHOOK_SECRET — update Code.gs with the matching secret and deploy a New Version.`
+        : `Apps Script error: ${serverErr}`;
+      updateOutboxRecordStatus(record);
+      return record;
+    }
+
+    if (parsed && parsed.ok === true) {
+      record.delivered = true;
+      record.diagnosticCode = 'OK';
+      updateOutboxRecordStatus(record);
+      return record;
+    }
+
+    // Fallback if a custom script returned 200 plain text like "OK" or "Sent"
+    if (/^(ok|sent|success)$/i.test(trimmedBody)) {
+      record.delivered = true;
+      record.diagnosticCode = 'OK';
+      updateOutboxRecordStatus(record);
+      return record;
+    }
+
+    record.diagnosticCode = 'UNEXPECTED_RESPONSE';
+    record.errorMessage =
+      'Apps Script did not confirm { "ok": true }. Ensure Code.gs returns ContentService JSON { ok: true }.';
+    updateOutboxRecordStatus(record);
+    return record;
+  } catch (err) {
+    record.diagnosticCode = 'NETWORK_OR_CORS_ERROR';
+    record.errorMessage =
+      `Could not reach Gmail OTP Relay (${err?.message || 'CORS / Network error'}). Verify VITE_EMAIL_WEBHOOK_URL ends with /exec, "Who has access" is "Anyone", and Code.gs has no syntax/quota errors.`;
+    updateOutboxRecordStatus(record);
+    return record;
+  }
 }
 
 export function getLocalEmailOutbox() {

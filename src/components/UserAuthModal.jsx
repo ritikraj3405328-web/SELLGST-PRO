@@ -20,6 +20,7 @@ import {
   isFirebaseConfigured,
   upsertSellerProfile,
   dispatchColorfulEmail,
+  resolveAppsScriptWebhookUrl,
   DEFAULT_SYSTEM_CONFIG,
 } from '../firebase/config';
 import {
@@ -116,7 +117,7 @@ export default function UserAuthModal({
   if (!isOpen) return null;
 
   const generateAndSendOtp = async (targetEmail) => {
-    const webhookUrl = (import.meta.env.VITE_EMAIL_WEBHOOK_URL || '').trim();
+    const webhookUrl = resolveAppsScriptWebhookUrl(import.meta.env.VITE_EMAIL_WEBHOOK_URL);
     if (!webhookUrl) {
       throw new Error(
         'Gmail OTP Relay (VITE_EMAIL_WEBHOOK_URL) is not connected yet. Add your Google Apps Script Web App URL in Cloudflare Pages Environment Variables.'
@@ -136,13 +137,20 @@ export default function UserAuthModal({
       expiryMinutes: 5,
     });
 
-    await dispatchColorfulEmail({
+    const mailRes = await dispatchColorfulEmail({
       to: targetEmail,
       subject: `Your SellGst-Pro OTP is ${code}`,
       type: 'OTP_VERIFICATION',
       htmlBody,
       meta: { email: targetEmail },
     });
+
+    if (!mailRes?.delivered) {
+      throw new Error(
+        mailRes?.errorMessage ||
+          'Unable to deliver Gmail verification OTP. Please check your Apps Script relay configuration.'
+      );
+    }
 
     return code;
   };
