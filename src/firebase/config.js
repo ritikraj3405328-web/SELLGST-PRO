@@ -2,6 +2,7 @@ import { initializeApp, getApps } from 'firebase/app';
 import { getAuth, signInWithEmailAndPassword } from 'firebase/auth';
 import {
   getFirestore,
+  initializeFirestore,
   doc,
   getDoc,
   getDocFromServer,
@@ -39,8 +40,21 @@ let auth = null;
 
 if (isFirebaseConfigured) {
   app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
-  db = getFirestore(app);
+  try {
+    db = initializeFirestore(app, {
+      experimentalAutoDetectLongPolling: true,
+    });
+  } catch {
+    db = getFirestore(app);
+  }
   auth = getAuth(app);
+}
+
+function withFirestoreTimeout(promise, ms = 4500) {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => setTimeout(() => reject(new Error('firestore_timeout')), ms)),
+  ]);
 }
 
 export { app, db, auth };
@@ -256,14 +270,14 @@ export function evaluatePlanLockStatus(sellerProfile, options = {}) {
 export async function fetchLiveSystemConfig() {
   if (isFirebaseConfigured && db) {
     try {
-      const snap = await getDoc(doc(db, 'system_config', 'settings'));
+      const snap = await withFirestoreTimeout(getDoc(doc(db, 'system_config', 'settings')));
       if (snap.exists()) {
         const merged = { ...DEFAULT_SYSTEM_CONFIG, ...snap.data() };
         localStorage.setItem(LOCAL_SYSTEM_CONFIG_KEY, JSON.stringify(merged));
         return merged;
       }
     } catch {
-      // Fallback
+      // Fallback to localStorage cache
     }
   }
   try {
@@ -338,9 +352,10 @@ export async function getSellerProfile(userId, { forceServer = false } = {}) {
   if (isFirebaseConfigured && db) {
     try {
       const ref = doc(db, 'sellers', cleanId);
-      const snap = forceServer
-        ? await getDocFromServer(ref).catch(() => getDoc(ref))
-        : await getDoc(ref);
+      const snap = await withFirestoreTimeout(
+        forceServer ? getDocFromServer(ref).catch(() => getDoc(ref)) : getDoc(ref),
+        5000
+      );
       if (snap.exists()) {
         const data = snap.data();
         localMap[cleanId] = data;
@@ -613,14 +628,14 @@ export async function processPaymentApproval(paymentReq, approve = true) {
 export async function fetchLivePricing() {
   if (isFirebaseConfigured && db) {
     try {
-      const snap = await getDoc(doc(db, 'pricing_config', 'active_plans'));
+      const snap = await withFirestoreTimeout(getDoc(doc(db, 'pricing_config', 'active_plans')));
       if (snap.exists() && Array.isArray(snap.data().plans)) {
         const plans = snap.data().plans;
         localStorage.setItem(LOCAL_PRICING_KEY, JSON.stringify(plans));
         return plans;
       }
     } catch {
-      // Fallback
+      // Fallback to localStorage cache
     }
   }
 

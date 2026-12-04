@@ -231,7 +231,7 @@ export default function HomePage({ onOpenAuth, systemConfig }) {
               src={currentHeroImg}
               alt="SellGst-Pro Seller Assistant Anika helping Indian eCommerce sellers"
               loading="eager"
-              fetchPriority="high"
+              fetchpriority="high"
               decoding="async"
               className="relative z-10 w-full h-auto mx-auto drop-shadow-[0_18px_28px_rgba(109,40,217,0.22)] transition-all duration-300"
             />

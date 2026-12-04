@@ -7,12 +7,10 @@ service cloud.firestore {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
     }
 
-    // Master Admin Verification (Authorized UIDs + Verified Admin Email)
+    // Master Admin Verification (Authorized UID + Verified Admin Email)
     function isMasterAdmin() {
       return request.auth != null && (
-        request.auth.uid == 'sss8ksZhATXeB5K0ik8Gg98XmSw1' ||
-        request.auth.uid == 'wjvtDfGzfWZAhIPR7SkkSaREMfo2' ||
-        request.auth.uid == 'dslj6E7AcoOl9FpX2HO86TkMFoR2' ||
+        request.auth.uid == 'aUZICO903Md2t9LkhRdBmliXyvu1' ||
         (request.auth.token.email != null &&
          request.auth.token.email.lower() == 'ritikraj3405328@gmail.com')
       );
